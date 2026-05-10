@@ -34,11 +34,10 @@ const workflowInputSchema = z.object({
 });
 
 const workflowOutputSchema = z.object({
-  status: z.literal('renderer_pending'),
-  sceneId: z.string(),
-  checkStatus: z.enum(['scene_check_passes', 'scene_check_issues']),
+  status: z.enum(['scene_check_passes', 'scene_check_issues']),
   issues: z.array(z.string()),
   sceneScriptPath: z.string().optional(),
+  parseError: z.string().optional(),
 });
 
 type WorkflowInput = z.infer<typeof workflowInputSchema>;
@@ -455,30 +454,6 @@ const sceneCheckStep = createStep({
 });
 
 // ---------------------------------------------------------------------------
-// Step 5 — stubStep (placeholder renderer)
-// ---------------------------------------------------------------------------
-const stubStep = createStep({
-  id: 'stubStep',
-  inputSchema: z.object({
-    status: z.enum(['scene_check_passes', 'scene_check_issues']),
-    issues: z.array(z.string()),
-    sceneScriptPath: z.string().optional(),
-    parseError: z.string().optional(),
-  }),
-  outputSchema: workflowOutputSchema,
-  execute: async ({ inputData, getInitData }): Promise<z.infer<typeof workflowOutputSchema>> => {
-    const initData = getInitData<WorkflowInput>();
-    return {
-      status: 'renderer_pending' as const,
-      sceneId: initData.sceneId,
-      checkStatus: inputData.status,
-      issues: inputData.issues,
-      sceneScriptPath: inputData.sceneScriptPath,
-    };
-  },
-});
-
-// ---------------------------------------------------------------------------
 // Workflow assembly
 // ---------------------------------------------------------------------------
 export const visualNovelDirectorWorkflow = createWorkflow({
@@ -490,7 +465,6 @@ export const visualNovelDirectorWorkflow = createWorkflow({
   .parallel([castingStep, backgroundStep, sceneWriterStep])
   .then(actingDirectorStep)
   .then(sceneCheckStep)
-  .then(stubStep)
   .commit();
 
 // ---------------------------------------------------------------------------
