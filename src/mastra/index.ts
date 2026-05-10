@@ -1,5 +1,13 @@
 import { Mastra } from "@mastra/core/mastra";
+import { MastraCompositeStore } from "@mastra/core/storage";
 import { LibSQLStore } from "@mastra/libsql";
+import { DuckDBStore } from "@mastra/duckdb";
+import {
+  Observability,
+  DefaultExporter,
+  ConsoleExporter,
+  SensitiveDataFilter,
+} from "@mastra/observability";
 import { writersRoomAgent } from "./agents";
 import { castingDirectorAgent } from "./agents/casting-director";
 import { backgroundPhotographerAgent } from "./agents/background-photographer";
@@ -21,9 +29,30 @@ export const mastra = new Mastra({
   workflows: {
     visualNovelDirectorWorkflow,
   },
-  storage: new LibSQLStore({
-    id: "mastra-storage",
-    url: ":memory:",
+  storage: new MastraCompositeStore({
+    id: "composite-storage",
+    default: new LibSQLStore({
+      id: "mastra-storage",
+      url: "file:./mastra.db",
+    }),
+    domains: {
+      observability: new DuckDBStore().observability,
+    },
+  }),
+  observability: new Observability({
+    configs: {
+      default: {
+        serviceName: "mimpi-studio",
+        exporters: [
+          new DefaultExporter(),
+          new ConsoleExporter(),
+        ],
+        spanOutputProcessors: [new SensitiveDataFilter()],
+        logging: {
+          enabled: true,
+        },
+      },
+    },
   }),
   logger: new ConsoleLogger({
     level: LOG_LEVEL,
