@@ -36,7 +36,7 @@ export const mastra = new Mastra({
       default: {
         serviceName: "mimpi-studio",
         exporters: [
-          new DefaultExporter(),
+          new DefaultExporter({ strategy: 'realtime' }),
           new ConsoleExporter(),
         ],
         spanOutputProcessors: [new SensitiveDataFilter()],
