@@ -7,7 +7,7 @@ import type {
   PortraitAsset,
 } from '@/lib/types/scene-script';
 
-const REGISTRY_PATH = path.join(process.cwd(), 'data', 'registry.json');
+const REGISTRY_PATH = path.join(process.cwd(), 'public', 'data', 'registry.json');
 
 const REQUIRED_OBJECT_KEYS = ['backgrounds', 'characters', 'sfx', 'music', 'deliveries'] as const;
 
@@ -77,9 +77,31 @@ export function lookupCharacterByName(name: string): CharacterAsset | null {
 
 export function lookupBackgroundByTags(tags: string[]): BackgroundAsset | null {
   const registry = readRegistry();
+
+  // Tokenize a string into lowercase, accent-stripped words (2+ chars)
+  const tokenize = (s: string): Set<string> =>
+    new Set(
+      s.toLowerCase()
+       .normalize('NFD').replace(/[̀-ͯ]/g, '')
+       .split(/[\s,_/-]+/)
+       .filter(w => w.length >= 2),
+    );
+
+  // Build a flat keyword set from all query tags
+  const queryWords = new Set<string>();
+  for (const t of tags) {
+    for (const w of tokenize(t)) queryWords.add(w);
+  }
+
+  // A background matches if any of its tag words overlaps with any query word
   return (
     Object.values(registry.backgrounds).find((bg) =>
-      bg.tags.some((t) => tags.includes(t))
+      bg.tags.some(t => {
+        for (const w of tokenize(t)) {
+          if (queryWords.has(w)) return true;
+        }
+        return false;
+      }),
     ) ?? null
   );
 }
@@ -104,6 +126,43 @@ export function upsertBackground(asset: BackgroundAsset): void {
   const registry = readRegistry();
   registry.backgrounds[asset.id] = asset;
   writeRegistry(registry);
+}
+
+export function summarizeRegistry(registry: Registry) {
+  return {
+    version: registry.version,
+    project: registry.project,
+    backgrounds: Object.values(registry.backgrounds).map((bg) => ({
+      id: bg.id,
+      tags: bg.tags,
+      description: bg.description,
+      variants: bg.variants ? Object.keys(bg.variants) : [],
+    })),
+    characters: Object.values(registry.characters).map((c) => ({
+      id: c.id,
+      displayName: c.displayName,
+      defaultPortrait: c.defaultPortrait,
+      portraits: Object.values(c.portraits).map((p) => ({
+        id: p.id,
+        tags: p.tags,
+        description: p.description,
+      })),
+    })),
+    sfx: Object.values(registry.sfx).map((s) => ({
+      id: s.id,
+      tags: s.tags,
+      defaultDuration: s.defaultDuration,
+    })),
+    music: Object.values(registry.music).map((m) => ({
+      id: m.id,
+      tags: m.tags,
+      loop: m.loop,
+    })),
+    deliveries: Object.values(registry.deliveries).map((d) => ({
+      id: d.id,
+      description: d.description,
+    })),
+  };
 }
 
 export function upsertPortrait(characterId: string, portrait: PortraitAsset): void {
