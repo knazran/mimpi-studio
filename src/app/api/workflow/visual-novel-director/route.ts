@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { visualNovelDirectorWorkflow } from '@/mastra/workflows/visual-novel-director';
+import { mastra } from '@/mastra';
 
 export async function POST(request: NextRequest) {
   try {
@@ -11,7 +11,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'prose is required' }, { status: 400 });
     }
 
-    const run = await visualNovelDirectorWorkflow.createRun();
+    const run = await mastra.getWorkflow('visualNovelDirectorWorkflow').createRun();
     const runId = run.runId;
 
     // fire-and-forget
