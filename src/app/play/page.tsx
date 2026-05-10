@@ -4,12 +4,13 @@ import SceneEngine from './SceneEngine';
 import { sampleScript, sampleRegistry } from '@/lib/schema/fixtures';
 import type { SceneScript, Registry } from '@/lib/types/scene-script';
 
-type Phase = 'loading' | 'start' | 'playing';
+type Phase = 'loading' | 'start' | 'playing' | 'ended';
 
 export default function PlayPage() {
   const [script, setScript]     = useState<SceneScript | null>(null);
   const [registry, setRegistry] = useState<Registry | null>(null);
   const [phase, setPhase]       = useState<Phase>('loading');
+  const [replayKey, setReplayKey] = useState(0);
 
   // Read script + registry from sessionStorage; fall back to sample fixtures
   useEffect(() => {
@@ -57,11 +58,14 @@ export default function PlayPage() {
         onClick={() => setPhase('playing')}
       >
         {script.metadata.title && (
-          <h1 className="text-3xl font-semibold text-white tracking-wide">
+          <h1 className="font-prose text-3xl font-light text-white tracking-[0.15em] uppercase">
             {script.metadata.title}
           </h1>
         )}
-        <p className="text-white/50 text-sm tracking-widest uppercase animate-pulse">
+        <p
+          className="font-prose text-sm tracking-widest uppercase text-white/60"
+          style={{ animation: 'vn-breathe 3s ease-in-out infinite' }}
+        >
           Click anywhere to begin
         </p>
         <a
@@ -75,9 +79,47 @@ export default function PlayPage() {
     );
   }
 
+  if (phase === 'ended') {
+    return (
+      <div className="flex h-screen flex-col items-center justify-center gap-8 bg-black select-none">
+        <div className="flex flex-col items-center gap-3">
+          <p className="font-prose text-[11px] font-normal uppercase tracking-[0.3em] text-[#F0C040]/70">
+            — Scene End —
+          </p>
+          {script.metadata.title && (
+            <h1 className="font-prose text-2xl font-light uppercase tracking-[0.15em] text-white/90">
+              {script.metadata.title}
+            </h1>
+          )}
+        </div>
+
+        <div className="flex flex-col items-center gap-4">
+          <button
+            type="button"
+            className="vn-btn vn-btn--gold"
+            onClick={() => { setReplayKey((k) => k + 1); setPhase('playing'); }}
+          >
+            Replay Scene
+          </button>
+          <a
+            href="/writers-room"
+            className="vn-btn text-center"
+          >
+            Back to Director
+          </a>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="h-screen w-screen overflow-hidden bg-black">
-      <SceneEngine script={script} registry={registry} />
+      <SceneEngine
+        key={replayKey}
+        script={script}
+        registry={registry}
+        onEnd={() => setPhase('ended')}
+      />
     </div>
   );
 }

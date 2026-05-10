@@ -1,7 +1,8 @@
 "use client";
 
 import type { MockBackgroundAsset, MockCastAsset, PendingAction } from "@/lib/writers-room";
-import { useState } from "react";
+import type { CharacterAsset, BackgroundAsset } from "@/lib/types/scene-script";
+import { useEffect, useState } from "react";
 
 type PickerMode = "browse" | "generate";
 
@@ -91,8 +92,44 @@ export function AssetPickerModal({
   const [mode, setMode] = useState<PickerMode>("browse");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [generateDescription, setGenerateDescription] = useState("");
+  const [loadingAssets, setLoadingAssets] = useState(true);
+  const [browseCasts, setBrowseCasts] = useState<MockCastAsset[]>([]);
+  const [browseBackgrounds, setBrowseBackgrounds] = useState<MockBackgroundAsset[]>([]);
 
   const isCast = action.kind === "cast-selection";
+
+  useEffect(() => {
+    if (isCast) {
+      fetch("/api/cast")
+        .then((r) => r.json())
+        .then((data: { characters: Record<string, CharacterAsset> }) => {
+          setBrowseCasts(
+            Object.values(data.characters).map((c) => ({
+              id: c.id,
+              characterName: c.displayName,
+              accentColor: "#6080B0",
+              variants: Object.keys(c.portraits),
+            })),
+          );
+        })
+        .finally(() => setLoadingAssets(false));
+    } else {
+      fetch("/api/backgrounds")
+        .then((r) => r.json())
+        .then((data: { backgrounds: Record<string, BackgroundAsset> }) => {
+          setBrowseBackgrounds(
+            Object.values(data.backgrounds).map((b) => ({
+              id: b.id,
+              name: b.id.replace(/_/g, " "),
+              color: "#50A080",
+              tags: b.tags,
+            })),
+          );
+        })
+        .finally(() => setLoadingAssets(false));
+    }
+  }, [isCast]);
+
   const title = isCast
     ? `Cast Picker — ${action.characterName}`
     : `BG Picker — ${action.sceneName}`;
@@ -100,8 +137,8 @@ export function AssetPickerModal({
   const handleSelect = () => {
     if (mode === "browse" && selectedId) {
       const label = isCast
-        ? action.availableCasts?.find((c) => c.id === selectedId)?.characterName ?? selectedId
-        : action.availableBackgrounds?.find((b) => b.id === selectedId)?.name ?? selectedId;
+        ? browseCasts.find((c) => c.id === selectedId)?.characterName ?? selectedId
+        : browseBackgrounds.find((b) => b.id === selectedId)?.name ?? selectedId;
       onSelect(`Selected: ${label}`);
     } else if (mode === "generate" && generateDescription.trim()) {
       onSelect(`Generate: ${generateDescription.trim()}`);
@@ -152,9 +189,11 @@ export function AssetPickerModal({
         {/* Body */}
         <div className="min-h-0 flex-1 overflow-y-auto p-5">
           {mode === "browse" ? (
-            isCast ? (
+            loadingAssets ? (
+              <p className="py-8 text-center font-body text-[16px] text-[#1C2840]/40">Loading…</p>
+            ) : isCast ? (
               <div className="grid grid-cols-3 gap-3">
-                {action.availableCasts?.map((cast) => (
+                {browseCasts.map((cast) => (
                   <CastCard
                     key={cast.id}
                     cast={cast}
@@ -162,10 +201,15 @@ export function AssetPickerModal({
                     onSelect={() => setSelectedId(cast.id)}
                   />
                 ))}
+                {browseCasts.length === 0 && (
+                  <p className="col-span-3 py-8 text-center font-body text-[16px] text-[#1C2840]/40">
+                    No cast in registry yet.
+                  </p>
+                )}
               </div>
             ) : (
               <div className="grid grid-cols-3 gap-3">
-                {action.availableBackgrounds?.map((bg) => (
+                {browseBackgrounds.map((bg) => (
                   <BackgroundCard
                     key={bg.id}
                     bg={bg}
@@ -173,6 +217,11 @@ export function AssetPickerModal({
                     onSelect={() => setSelectedId(bg.id)}
                   />
                 ))}
+                {browseBackgrounds.length === 0 && (
+                  <p className="col-span-3 py-8 text-center font-body text-[16px] text-[#1C2840]/40">
+                    No backgrounds in registry yet.
+                  </p>
+                )}
               </div>
             )
           ) : (

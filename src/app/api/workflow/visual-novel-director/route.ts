@@ -14,7 +14,7 @@ export async function POST(request: NextRequest) {
     const run = await mastra.getWorkflow('visualNovelDirectorWorkflow').createRun();
     const runId = run.runId;
 
-    // fire-and-forget
+    // fire-and-forget — realtime strategy flushes each span immediately, no explicit flush needed
     run.startAsync({ inputData: { prose, sceneId } }).catch((err: unknown) => {
       console.error(`Workflow run ${runId} failed:`, err instanceof Error ? err.message : String(err));
     });

@@ -29,7 +29,8 @@ export const mastra = new Mastra({
   },
   storage: new LibSQLStore({
     id: "mastra-storage",
-    url: "file:./mastra.db",
+    // mastra dev changes cwd to src/mastra/public/, so use absolute path when provided
+    url: process.env.MASTRA_DB_PATH ? `file:${process.env.MASTRA_DB_PATH}` : "file:./mastra.db",
   }),
   observability: new Observability({
     configs: {
@@ -37,7 +38,7 @@ export const mastra = new Mastra({
         serviceName: "mimpi-studio",
         exporters: [
           new DefaultExporter({ strategy: 'realtime' }),
-          new ConsoleExporter(),
+          ...(process.env.NODE_ENV !== 'production' ? [new ConsoleExporter()] : []),
         ],
         spanOutputProcessors: [new SensitiveDataFilter()],
         logging: {

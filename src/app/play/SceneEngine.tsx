@@ -1,10 +1,10 @@
 'use client';
-import { useCallback, useEffect, useReducer } from 'react';
+import { useCallback, useEffect, useReducer, useRef } from 'react';
 import type { Beat, Registry, Slot, Transition } from '@/lib/types/scene-script';
 import type { SceneScript } from '@/lib/types/scene-script';
 import BackgroundLayer from './BackgroundLayer';
 import CharacterLayer, { type SlotData } from './CharacterLayer';
-import TextBox from './TextBox';
+import TextBox, { type TextBoxHandle } from './TextBox';
 import EffectLayer, { type ActiveEffect } from './EffectLayer';
 
 // ── State ─────────────────────────────────────────────────────────────────────
@@ -167,24 +167,31 @@ const INTENSITY_MULT = { light: 0.6, medium: 1, heavy: 1.5 } as const;
 export default function SceneEngine({
   script,
   registry,
+  onEnd,
 }: {
   script: SceneScript;
   registry: Registry;
+  onEnd?: () => void;
 }) {
   const { beats } = script;
   const [state, dispatch] = useReducer(engineReducer, initialState);
+  const textBoxRef = useRef<TextBoxHandle>(null);
   const {
     beatIndex, bgSrc, bgTransition, slots, textBox,
     waitingForClick, done, activeEffect,
   } = state;
 
+  // Notify parent when scene finishes
+  useEffect(() => {
+    if (done) onEnd?.();
+  }, [done, onEnd]);
+
   // Auto-advance loop — fires after every state change
   useEffect(() => {
     if (waitingForClick || done) return;
-    if (beatIndex + 1 >= beats.length) return;
 
     const nextBeat = beats[beatIndex + 1];
-    const delay = nextBeat.op === 'scene' ? sceneDelay(nextBeat.transition) : 0;
+    const delay = nextBeat?.op === 'scene' ? sceneDelay(nextBeat.transition) : 0;
 
     const id = setTimeout(
       () => dispatch({ type: 'AUTO_ADVANCE', beats, registry }),
@@ -193,10 +200,15 @@ export default function SceneEngine({
     return () => clearTimeout(id);
   }, [beatIndex, waitingForClick, done, beats, registry]);
 
-  // Click / Space advances gated beats
+  // Click / Space advances gated beats (skip-then-advance: first input reveals text, second advances)
   const handleInput = useCallback(() => {
-    if (waitingForClick) dispatch({ type: 'CLEAR_GATE' });
-  }, [waitingForClick]);
+    if (!waitingForClick) return;
+    if (textBox && textBoxRef.current && !textBoxRef.current.isDone) {
+      textBoxRef.current.skipToEnd();
+      return;
+    }
+    dispatch({ type: 'CLEAR_GATE' });
+  }, [waitingForClick, textBox]);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -223,28 +235,12 @@ export default function SceneEngine({
       <BackgroundLayer src={bgSrc} transition={bgTransition} />
       <CharacterLayer slots={slots} />
       {textBox && (
-        <TextBox speaker={textBox.speaker} text={textBox.text} italic={textBox.italic} />
+        <TextBox ref={textBoxRef} speaker={textBox.speaker} text={textBox.text} italic={textBox.italic} />
       )}
       <EffectLayer
         activeEffect={activeEffect}
         onEffectComplete={() => dispatch({ type: 'CLEAR_EFFECT' })}
       />
-      {done && <EndOverlay />}
-    </div>
-  );
-}
-
-function EndOverlay() {
-  return (
-    <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/70">
-      <p className="text-white text-2xl font-semibold tracking-wide">Scene complete</p>
-      <a
-        href="/"
-        className="mt-4 text-white/60 text-sm underline hover:text-white/90 transition-colors"
-        onClick={(e) => e.stopPropagation()}
-      >
-        ← Back to studio
-      </a>
     </div>
   );
 }

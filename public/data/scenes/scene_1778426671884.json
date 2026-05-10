@@ -1,0 +1,38 @@
+{
+  "version": "1.0",
+  "sceneId": "scene_1",
+  "registryId": "mimpi-studio",
+  "registryVersion": "1.0",
+  "metadata": {
+    "title": "Morning Departure",
+    "directorNotes": [
+      "Quiet, restrained pacing with a reflective edge.",
+      "Keep the bus motion and street-level details observational and subdued.",
+      "Let the final exchange land with a small emotional pause."
+    ]
+  },
+  "beats": [],
+  "unresolved": [
+    {
+      "beatId": "b1",
+      "type": "background",
+      "requested": "bus_station_morning",
+      "fallback": "bus_station_morning",
+      "reason": "No matching background asset exists in the registry."
+    },
+    {
+      "beatId": "b2",
+      "type": "character",
+      "requested": "Mei",
+      "fallback": "Mei",
+      "reason": "No matching character asset exists in the registry."
+    },
+    {
+      "beatId": "b3",
+      "type": "character",
+      "requested": "Hafiz",
+      "fallback": "Hafiz",
+      "reason": "No matching character asset exists in the registry."
+    }
+  ]
+}

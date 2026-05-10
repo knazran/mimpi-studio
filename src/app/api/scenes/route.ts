@@ -28,7 +28,7 @@ function extractMeta(data: unknown): { title: string; description: string | null
 }
 
 export async function GET() {
-  const dir = path.join(process.cwd(), 'data', 'scenes');
+  const dir = path.join(process.cwd(), 'public', 'data', 'scenes');
 
   if (!fs.existsSync(dir)) {
     return NextResponse.json({ scenes: [] });

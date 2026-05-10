@@ -6,7 +6,7 @@ import { generateBackgroundTool } from "@/mastra/tools/asset-generation";
 export const backgroundPhotographerAgent = new Agent({
   id: "bg-photo",
   name: "Background Photographer",
-  model: openai("gpt-4o"),
+  model: openai("gpt-5.4-mini"),
   instructions: `You are the Background Photographer for a visual novel studio. Your job is to find a matching background in the registry for the given setting and mood.
 
 MATCHING

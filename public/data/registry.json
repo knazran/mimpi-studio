@@ -1,8 +1,155 @@
 {
   "version": "1.0",
-  "project": { "id": "mimpi-studio", "displayName": "Mimpi Studio" },
-  "backgrounds": {},
-  "characters": {},
+  "project": {
+    "id": "mimpi-studio",
+    "displayName": "Mimpi Studio"
+  },
+  "backgrounds": {
+    "cafe_interior": {
+      "id": "cafe_interior",
+      "file": "/assets/backgrounds/cafe_interior.png",
+      "tags": [
+        "cafe",
+        "interior",
+        "night",
+        "2am",
+        "quiet",
+        "empty",
+        "bell-over-door",
+        "tense-undertone"
+      ],
+      "description": "A quiet café at 2AM at night. It is empty."
+    }
+  },
+  "characters": {
+    "arif": {
+      "id": "arif",
+      "displayName": "Arif",
+      "defaultPortrait": "arif_base",
+      "portraits": {
+        "arif_base": {
+          "id": "arif_base",
+          "file": "/assets/cast/arif/arif_base.png",
+          "tags": [
+            "1boy",
+            "solo",
+            "male_focus",
+            "realistic",
+            "upper_body",
+            "black_background",
+            "simple_background",
+            "black_hair",
+            "short_hair",
+            "grey_hair",
+            "stubble",
+            "facial_hair",
+            "mature_male",
+            "hoodie",
+            "black_hoodie",
+            "hood_down",
+            "serious",
+            "neutral_expression",
+            "dark_skin",
+            "brown_eyes"
+          ],
+          "description": "Arif, base portrait — mature man in a dark hoodie, greying short hair, stubble, serious expression"
+        },
+        "arif_concerned": {
+          "id": "arif_concerned",
+          "file": "/assets/cast/arif/variants/arif_concerned.png",
+          "tags": [
+            "concerned",
+            "worried",
+            "furrowed_brow"
+          ],
+          "description": "Arif looking concerned, brow furrowed"
+        },
+        "arif_happy": {
+          "id": "arif_happy",
+          "file": "/assets/cast/arif/variants/arif_happy.png",
+          "tags": [
+            "smile",
+            "happy"
+          ],
+          "description": "Arif with a rare smile"
+        },
+        "arif_sad": {
+          "id": "arif_sad",
+          "file": "/assets/cast/arif/variants/arif_sad.png",
+          "tags": [
+            "sad",
+            "downcast_eyes"
+          ],
+          "description": "Arif with a sad, downcast expression"
+        }
+      }
+    },
+    "vivian": {
+      "id": "vivian",
+      "displayName": "Vivian",
+      "defaultPortrait": "vivian_base",
+      "portraits": {
+        "vivian_base": {
+          "id": "vivian_base",
+          "file": "/assets/cast/vivian/vivian_base.png",
+          "tags": [
+            "1girl",
+            "solo",
+            "female_focus",
+            "realistic",
+            "upper_body",
+            "black_background",
+            "simple_background",
+            "black_hair",
+            "long_hair",
+            "straight_hair",
+            "dark_skin",
+            "brown_eyes",
+            "jacket",
+            "blue_jacket",
+            "open_jacket",
+            "collarbone",
+            "shirt",
+            "white_shirt",
+            "closed_mouth",
+            "neutral_expression",
+            "serious"
+          ],
+          "description": "Vivian, base portrait — composed young woman in a navy zip jacket over a light shirt"
+        },
+        "vivian_concerned": {
+          "id": "vivian_concerned",
+          "file": "/assets/cast/vivian/variants/vivian_concerned.png",
+          "tags": [
+            "concerned",
+            "worried",
+            "furrowed_brow"
+          ],
+          "description": "Vivian looking concerned, brow furrowed"
+        },
+        "vivian_happy": {
+          "id": "vivian_happy",
+          "file": "/assets/cast/vivian/variants/vivian_happy.png",
+          "tags": [
+            "smile",
+            "happy",
+            "warm_smile"
+          ],
+          "description": "Vivian with a warm, genuine smile"
+        },
+        "vivian_sad": {
+          "id": "vivian_sad",
+          "file": "/assets/cast/vivian/variants/vivian_sad.png",
+          "tags": [
+            "sad",
+            "downcast_eyes",
+            "melancholy"
+          ],
+          "description": "Vivian with a sad, melancholic expression"
+        }
+      }
+    }
+  },
   "sfx": {},
   "music": {},
   "deliveries": {}

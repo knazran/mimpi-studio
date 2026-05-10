@@ -11,8 +11,8 @@ export async function GET(
 ) {
   const { sceneId } = await params;
 
-  const scenePath    = path.join(process.cwd(), 'data', 'scenes', `${sceneId}.json`);
-  const registryPath = path.join(process.cwd(), 'data', 'registry.json');
+  const scenePath    = path.join(process.cwd(), 'public', 'data', 'scenes', `${sceneId}.json`);
+  const registryPath = path.join(process.cwd(), 'public', 'data', 'registry.json');
 
   if (!fs.existsSync(scenePath)) {
     return NextResponse.json({ error: 'Scene not found' }, { status: 404 });

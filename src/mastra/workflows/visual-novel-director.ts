@@ -438,6 +438,7 @@ const sceneCheckStep = createStep({
 
     if (issues.length === 0) {
       emitSceneEvent(sceneId, { type: 'scene_check_passes', agentId: 'director' });
+      emitSceneEvent(sceneId, { type: 'render_complete', agentId: 'renderer' });
       return {
         status: 'scene_check_passes' as const,
         issues: [],
@@ -445,6 +446,7 @@ const sceneCheckStep = createStep({
       };
     }
 
+    emitSceneEvent(sceneId, { type: 'render_complete', agentId: 'renderer' });
     return {
       status: 'scene_check_issues' as const,
       issues,

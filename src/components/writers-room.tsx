@@ -6,12 +6,14 @@ import {
   type LogEntry,
   type PendingAction,
   type RoomId,
+  type ViewId,
   type WritersRoomAgent,
   type WritersRoomEvent,
   type WritersRoomFeedItem,
 } from "@/lib/writers-room";
 import { AssetPickerModal } from "@/components/asset-picker-modal";
-import { CastLibraryModal } from "@/components/cast-library-modal";
+import { CastListView } from "@/components/cast-list-view";
+import { BackgroundListView } from "@/components/background-list-view";
 import { RoomTabBar } from "@/components/room-tab-bar";
 import { useRouter } from "next/navigation";
 import type { CSSProperties } from "react";
@@ -41,23 +43,23 @@ const stateStyles: Record<WritersRoomAgent["state"], string> = {
   generating: "bg-[#FFF0D0] text-[#C07010]",
 };
 
-const roomBadge: Record<RoomId, { label: string; color: string }> = {
-  "writers-room": { label: "WR", color: "#1C3A2A" },
-  "actors-room": { label: "AR", color: "#7A4A00" },
-  "photo-room": { label: "PR", color: "#1A3A5C" },
+const agentBadge: Record<string, { label: string; color: string }> = {
+  "director":     { label: "Director",  color: "#6B3FA0" },
+  "casting":      { label: "Casting",   color: "#1863A0" },
+  "bg-photo":     { label: "BG Photo",  color: "#1C6A30" },
+  "scene-writer": { label: "Writer",    color: "#A06010" },
+  "acting-dir":   { label: "Acting",    color: "#B81828" },
 };
+const FALLBACK_BADGE = { label: "Agent", color: "#555555" };
 
 const roomTileConfig: Record<RoomId, { primary: string; secondary: string }> = {
-  "writers-room": { primary: "#8DB87A", secondary: "#7BAE6B" },
-  "actors-room": { primary: "#C4A46B", secondary: "#B8944A" },
-  "photo-room": { primary: "#7A9EB8", secondary: "#6B8EA8" },
+  "agent-studio": { primary: "#8880A8", secondary: "#7870A0" },
 };
 
 export function WritersRoomInterface() {
   const [events, setEvents] = useState<WritersRoomEvent[]>([]);
-  const [activeRoom, setActiveRoom] = useState<RoomId>("writers-room");
+  const [activeView, setActiveView] = useState<ViewId>("agent-studio");
   const [modalAction, setModalAction] = useState<PendingAction | null>(null);
-  const [castLibraryOpen, setCastLibraryOpen] = useState(false);
 
   useEffect(() => {
     const id = sessionStorage.getItem("mimpi-scene-id");
@@ -83,10 +85,13 @@ export function WritersRoomInterface() {
     [events],
   );
 
+  const assetCount = useMemo(
+    () => events.filter((e) => e.type === "asset_generated").length,
+    [events],
+  );
+
   const firstAttentionInRoom =
-    roomState.agents.find(
-      (a) => a.roomId === activeRoom && a.pendingAction,
-    ) ?? roomState.agents.find((a) => a.roomId === activeRoom);
+    roomState.agents.find((a) => a.pendingAction) ?? roomState.agents[0];
 
   const [selectedAgentId, setSelectedAgentId] = useState(
     firstAttentionInRoom?.id ?? roomState.agents[0].id,
@@ -96,11 +101,11 @@ export function WritersRoomInterface() {
   const selectedAgent =
     roomState.agents.find((a) => a.id === selectedAgentId) ?? roomState.agents[0];
 
-  const handleRoomChange = (roomId: RoomId) => {
-    setActiveRoom(roomId);
+  const handleViewChange = (viewId: ViewId) => {
+    setActiveView(viewId);
+    if (viewId === "cast-list" || viewId === "background-list") return;
     const firstAttention =
-      roomState.agents.find((a) => a.roomId === roomId && a.pendingAction) ??
-      roomState.agents.find((a) => a.roomId === roomId);
+      roomState.agents.find((a) => a.pendingAction) ?? roomState.agents[0];
     if (firstAttention) setSelectedAgentId(firstAttention.id);
   };
 
@@ -171,19 +176,24 @@ export function WritersRoomInterface() {
       <div className="grid h-full grid-cols-1 gap-3 px-3 py-3 lg:grid-cols-[360px_1fr]">
         <LiveFeed feed={roomState.feed} canPlay={canPlay} onPlay={playScene} />
 
-        <div className="flex flex-col overflow-y-auto">
+        <div className="flex min-h-0 flex-1 flex-col">
           <RoomTabBar
-            activeRoom={activeRoom}
+            activeRoom={activeView}
             agents={roomState.agents}
-            onRoomChange={handleRoomChange}
+            onRoomChange={handleViewChange}
           />
-          <RoomCanvas
-            roomId={activeRoom}
-            agents={roomState.agents.filter((a) => a.roomId === activeRoom)}
-            selectedAgentId={selectedAgent.id}
-            onSelect={handleAgentSelect}
-            onCastLibraryOpen={() => setCastLibraryOpen(true)}
-          />
+          {activeView === "cast-list" ? (
+            <CastListView refreshKey={assetCount} />
+          ) : activeView === "background-list" ? (
+            <BackgroundListView refreshKey={assetCount} />
+          ) : (
+            <RoomCanvas
+              roomId="agent-studio"
+              agents={roomState.agents}
+              selectedAgentId={selectedAgent.id}
+              onSelect={handleAgentSelect}
+            />
+          )}
         </div>
       </div>
 
@@ -202,11 +212,6 @@ export function WritersRoomInterface() {
           onClose={() => setModalAction(null)}
         />
       )}
-
-      <CastLibraryModal
-        isOpen={castLibraryOpen}
-        onClose={() => setCastLibraryOpen(false)}
-      />
     </div>
   );
 }
@@ -236,7 +241,7 @@ function LiveFeed({
 
       <ol className="pixel-scroll mt-5 min-h-0 flex-1 space-y-3 overflow-y-auto pr-1" aria-live="polite">
         {feed.map((item) => {
-          const badge = roomBadge[item.roomId];
+          const badge = agentBadge[item.agentId] ?? FALLBACK_BADGE;
           return (
             <li key={item.id} className="border-l-4 border-[#1C2840] pl-3">
               <div className="flex items-center gap-2">
@@ -244,7 +249,7 @@ function LiveFeed({
                 <span
                   className="pixel-badge text-[10px]"
                   style={{ color: badge.color, borderColor: badge.color }}
-                  title={item.roomId}
+                  title={item.agentId}
                 >
                   {badge.label}
                 </span>
@@ -274,13 +279,11 @@ function RoomCanvas({
   agents,
   selectedAgentId,
   onSelect,
-  onCastLibraryOpen,
 }: {
   roomId: RoomId;
   agents: WritersRoomAgent[];
   selectedAgentId: string;
   onSelect: (agentId: string) => void;
-  onCastLibraryOpen?: () => void;
 }) {
   const { primary, secondary } = roomTileConfig[roomId];
   return (
@@ -297,7 +300,7 @@ function RoomCanvas({
       }
     >
       <div className="pointer-events-none absolute inset-3 border-2 border-[#1C2840] opacity-40" />
-      <RoomDecor roomId={roomId} onCastLibraryOpen={onCastLibraryOpen} />
+      <RoomDecor roomId={roomId} />
 
       {agents.map((agent) => (
         <AgentStation
@@ -311,294 +314,72 @@ function RoomCanvas({
   );
 }
 
-function RoomDecor({ roomId, onCastLibraryOpen }: { roomId: RoomId; onCastLibraryOpen?: () => void }) {
-  if (roomId === "writers-room") return <WritersRoomDecor />;
-  if (roomId === "actors-room") return <ActorsRoomDecor onCastLibraryOpen={onCastLibraryOpen ?? (() => {})} />;
-  if (roomId === "photo-room") return <PhotoRoomDecor />;
+function RoomDecor({ roomId }: { roomId: RoomId }) {
+  if (roomId === "agent-studio") return <AgentStudioDecor />;
   return null;
 }
 
-function WritersRoomDecor() {
+function AgentStudioDecor() {
   return (
     <>
-      {/* Wall tint */}
-      <div className="pointer-events-none absolute left-0 right-0 top-0 z-[1] h-[42%] border-b-2 border-[#1C2840] bg-white/10" />
+      {/* Wall / floor divide */}
+      <div className="pointer-events-none absolute left-0 right-0 top-0 z-[1] h-[46%] border-b border-[#1C2840]/40 bg-[#6050A0]/10" />
 
       {/* Ceiling light strip */}
-      <div className="prop-flicker pointer-events-none absolute left-1/2 top-0 z-[2] h-[6px] w-1/3 -translate-x-1/2 border-x-2 border-b-2 border-[#1C2840] bg-[#F0C040]" />
+      <div className="prop-flicker pointer-events-none absolute left-1/2 top-0 z-[2] h-[5px] w-[28%] -translate-x-1/2 border-x-2 border-b-2 border-[#1C2840] bg-[#F0C040]" />
 
-      {/* Window with curtains */}
-      <div className="pointer-events-none absolute left-[22%] top-0 z-[2] h-[22%] w-[18%] border-x-3 border-b-3 border-[#1C2840] bg-[#9BC8E8]">
-        <div className="absolute left-0 top-0 h-full w-[28%] border-r-2 border-[#1C2840] bg-[#E8435A]" />
-        <div className="absolute right-0 top-0 h-full w-[28%] border-l-2 border-[#1C2840] bg-[#E8435A]" />
+      {/* Window — far left corner, max 11% wide so it clears Director at x:18 */}
+      <div className="pointer-events-none absolute left-[1%] top-[2%] z-[2] h-[26%] w-[10%] border-x-2 border-b-2 border-[#1C2840] bg-[#9BC8E8]">
+        <div className="absolute left-0 top-0 h-full w-[28%] border-r-2 border-[#1C2840] bg-[#9B59B6]" />
+        <div className="absolute right-0 top-0 h-full w-[28%] border-l-2 border-[#1C2840] bg-[#9B59B6]" />
         <div className="absolute left-0 right-0 top-1/2 h-[2px] bg-[#1C2840]" />
         <div className="absolute bottom-0 left-1/2 top-0 w-[2px] bg-[#1C2840]" />
       </div>
 
-      {/* Bookshelf */}
-      <div className="pointer-events-none absolute left-[4%] top-[8%] z-[3] h-[32%] w-[22%] border-3 border-[#1C2840] bg-[#5C3317]">
-        <div className="absolute left-0 right-0 top-[35%] h-[2px] bg-[#1C2840]" />
-        <div className="absolute left-0 right-0 top-[68%] h-[2px] bg-[#1C2840]" />
+      {/* Bookshelf — narrow left wall, below window, clears Director at x:18 */}
+      <div className="pointer-events-none absolute left-[1%] top-[30%] z-[2] h-[14%] w-[9%] border-2 border-[#1C2840] bg-[#5C3317]">
+        <div className="absolute left-0 right-0 top-[50%] h-[2px] bg-[#1C2840]" />
         {[
           { l: "5%", bg: "#E8435A" },
-          { l: "18%", bg: "#5C9BD6" },
-          { l: "31%", bg: "#F0C040" },
-          { l: "44%", bg: "#4CAF50" },
-          { l: "57%", bg: "#E8435A", h: "65%" },
-          { l: "70%", bg: "#9B59B6" },
-          { l: "83%", bg: "#F0C040", h: "72%" },
-        ].map(({ l, bg, h = "80%" }, i) => (
+          { l: "22%", bg: "#5C9BD6" },
+          { l: "39%", bg: "#F0C040" },
+          { l: "56%", bg: "#9B59B6" },
+          { l: "73%", bg: "#4CAF50" },
+        ].map(({ l, bg }, i) => (
           <div
             key={i}
-            className="absolute bottom-0 w-[11%] border-2 border-[#1C2840]"
-            style={{ left: l, background: bg, height: h }}
+            className="absolute bottom-0 w-[14%] border border-[#1C2840]"
+            style={{ left: l, background: bg, height: "76%" }}
           />
         ))}
       </div>
 
-      {/* Whiteboard */}
-      <div className="pointer-events-none absolute right-[4%] top-[6%] z-[3] h-[28%] w-[26%] border-4 border-[#8B6914] bg-[#F5F0DC]">
-        <div className="absolute left-[10%] right-[10%] top-[22%] h-[2px] bg-[#1C2840]/20" />
-        <div className="absolute left-[10%] right-[10%] top-[44%] h-[2px] bg-[#1C2840]/20" />
-        <div className="absolute left-[10%] right-[10%] top-[66%] h-[2px] bg-[#1C2840]/20" />
-        <span className="absolute left-[8%] top-[10%] font-heading text-[6px] text-[#1C2840]/40">
-          ACT I →
-        </span>
-        <div className="absolute bottom-[8%] right-[6%] h-[10%] w-[20%] border-2 border-[#1C2840] bg-[#D4B060]" />
+      {/* Title plaque — center top wall, kept to top 14% so it clears Casting Dir at y:32 */}
+      <div className="pointer-events-none absolute left-1/2 top-[2%] z-[2] h-[12%] w-[22%] -translate-x-1/2 border-4 border-[#8B6914] bg-[#F5F0DC]">
+        <div className="absolute left-[8%] right-[8%] top-[45%] h-[2px] bg-[#1C2840]/20" />
+        <div className="absolute left-[8%] right-[8%] top-[75%] h-[2px] bg-[#1C2840]/20" />
+        <span className="absolute left-[8%] top-[10%] font-heading text-[6px] text-[#1C2840]/40">AGENT STUDIO</span>
       </div>
 
-      {/* Corkboard */}
-      <div className="pointer-events-none absolute left-[30%] top-[6%] z-[3] h-[22%] w-[16%] border-3 border-[#1C2840] bg-[#C8A060]">
-        <div className="absolute left-[10%] top-[10%] h-[5px] w-[5px] rounded-full border-[1.5px] border-[#1C2840] bg-[#E8435A]" />
-        <div className="absolute right-[10%] top-[10%] h-[5px] w-[5px] rounded-full border-[1.5px] border-[#1C2840] bg-[#F0C040]" />
-        <div className="absolute left-[8%] top-[20%] h-[25%] w-[40%] -rotate-[5deg] border-[1.5px] border-[#1C2840] bg-[#F0C040]" />
-        <div className="absolute left-[20%] top-[55%] h-[28%] w-[50%] rotate-[3deg] border-[1.5px] border-[#1C2840] bg-[#D4E8F7]" />
+      {/* Studio monitor — far right corner, max 11% wide so it clears BG Library at x:82 */}
+      <div className="pointer-events-none absolute right-[1%] top-[3%] z-[2] h-[24%] w-[11%] border-2 border-[#1C2840] bg-[#1C2840]">
+        <div className="absolute inset-[3px]" style={{ background: "linear-gradient(135deg,#2A4080 0%,#1A3060 100%)" }} />
+        <div className="absolute bottom-[-10%] left-[35%] right-[35%] h-[10%] border-2 border-[#1C2840] bg-[#444]" />
       </div>
 
-      {/* Woven rug */}
+      {/* Side lamp — far left, bottom zone, clears Script Desk at x:18 */}
+      <div className="pointer-events-none absolute bottom-[18%] left-[2%] z-[3] h-[8%] w-[8%] border-2 border-[#1C2840] bg-[#4A3A6A]" />
+      <div className="pointer-events-none absolute bottom-[25%] left-[4.5%] z-[4] h-[8%] w-[2%] border-2 border-[#1C2840] bg-[#888]" />
+      <div className="prop-flicker pointer-events-none absolute bottom-[32%] left-[1.5%] z-[4] h-[5%] w-[8%] rounded-sm border-2 border-[#1C2840] bg-[#F0C040]" style={{ animationDuration: "5.3s" }} />
+
+      {/* Plant — far right corner, clears Renderer at x:82 */}
+      <div className="prop-sway pointer-events-none absolute bottom-[10%] right-[1%] z-[3] h-[16%] w-[8%] rounded-[50%_60%_30%_50%] border-2 border-[#1C2840] bg-[#3A7A2A]" />
+      <div className="pointer-events-none absolute bottom-[6%] right-[2.5%] z-[4] h-[7%] w-[5%] border-2 border-[#1C2840] bg-[#A0522D]" />
+
+      {/* Floor rug — center, bottom strip */}
       <div
-        className="pointer-events-none absolute bottom-[8%] left-1/2 z-[4] h-[7%] w-[55%] -translate-x-1/2 border-2 border-[#1C2840]"
-        style={{ background: "repeating-linear-gradient(90deg,#B85050 0 12%,#D48080 12% 24%)" }}
-      />
-
-      {/* Plant leaves */}
-      <div className="prop-sway pointer-events-none absolute bottom-[13%] left-[3.5%] z-[4] h-[14%] w-[8%] rounded-[50%_60%_30%_50%] border-2 border-[#1C2840] bg-[#3A7A2A]" />
-      {/* Plant pot */}
-      <div className="pointer-events-none absolute bottom-[9%] left-[5%] z-[5] h-[6%] w-[5%] border-2 border-[#1C2840] bg-[#A0522D]" />
-
-      {/* Main desk */}
-      <div className="pointer-events-none absolute bottom-[14%] left-1/2 z-[5] h-[10%] w-[38%] -translate-x-1/2 border-3 border-[#1C2840] bg-[#8B4513]">
-        <div className="absolute bottom-[-70%] left-[6%] h-[70%] w-[8%] border-2 border-[#1C2840] bg-[#6B3010]" />
-        <div className="absolute bottom-[-70%] right-[6%] h-[70%] w-[8%] border-2 border-[#1C2840] bg-[#6B3010]" />
-      </div>
-
-      {/* Papers on desk */}
-      <div className="pointer-events-none absolute bottom-[21%] left-[42%] z-[6] h-[8%] w-[8%] -rotate-[3deg] border-2 border-[#1C2840] bg-[#F8F4E0]" />
-      {/* Coffee mug */}
-      <div className="pointer-events-none absolute bottom-[22%] left-[60%] z-[6] h-[6%] w-[4%] border-2 border-[#1C2840] bg-[#E8435A]" />
-
-      {/* Side table */}
-      <div className="pointer-events-none absolute bottom-[14%] right-[5%] z-[5] h-[8%] w-[10%] border-3 border-[#1C2840] bg-[#8B4513]" />
-      {/* Lamp base */}
-      <div className="pointer-events-none absolute bottom-[20%] right-[8%] z-[6] h-[9%] w-[2%] border-2 border-[#1C2840] bg-[#888]" />
-      {/* Lamp shade */}
-      <div className="prop-flicker pointer-events-none absolute bottom-[28%] right-[5%] z-[6] h-[5%] w-[8%] rounded-sm border-2 border-[#1C2840] bg-[#F0C040]" style={{ animationDuration: "5.3s" }} />
-    </>
-  );
-}
-
-function ActorsRoomDecor({ onCastLibraryOpen }: { onCastLibraryOpen: () => void }) {
-  return (
-    <>
-      {/* Wall tint */}
-      <div className="pointer-events-none absolute left-0 right-0 top-0 z-[1] h-[42%] border-b-2 border-[#1C2840] bg-[#FFDC8C]/12" />
-
-      {/* Star on wall */}
-      <div
-        className="pointer-events-none absolute left-[6%] top-[8%] z-[3] h-[8%] w-[8%] border-2 border-[#1C2840] bg-[#F0C040]"
-        style={{ clipPath: "polygon(50% 0%,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%)" }}
-      />
-
-      {/* Costume on wall hook */}
-      <div className="pointer-events-none absolute left-[16%] top-[8%] z-[3] h-[26%] w-[9%] rounded-b border-2 border-[#1C2840] bg-[#E8435A]" />
-
-      {/* Cast Wall corkboard — clickable, fits between costume (ends ~25%) and mirror (starts ~39%) */}
-      <button
-        type="button"
-        onClick={onCastLibraryOpen}
-        aria-label="Open Cast Library"
-        className="group absolute left-[26%] top-[6%] z-[4] h-[30%] w-[12%] cursor-pointer border-[3px] border-[#1C2840] bg-[#C49A3C] shadow-[3px_3px_0_#1C2840] transition-all hover:border-[#E8435A] hover:shadow-[3px_3px_0_#E8435A] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1C2840]"
-      >
-        {/* Pins */}
-        <div className="absolute left-[14%] top-[7%] h-[6px] w-[6px] rounded-full border border-[#1C2840] bg-[#E8435A]" />
-        <div className="absolute right-[14%] top-[7%] h-[6px] w-[6px] rounded-full border border-[#1C2840] bg-[#E8435A]" />
-        {/* Portrait thumbnail placeholders */}
-        <div className="absolute left-[10%] top-[20%] h-[32%] w-[36%] border-2 border-[#1C2840] bg-[#D8CFA0]" />
-        <div className="absolute right-[10%] top-[20%] h-[32%] w-[36%] border-2 border-[#1C2840] bg-[#D8CFA0]" />
-        {/* "VIEW ALL" hint on hover */}
-        <p className="absolute inset-x-0 top-[56%] text-center font-body text-[10px] leading-none text-[#1C2840]/0 transition-colors group-hover:text-[#1C2840]/60">VIEW ALL</p>
-        {/* Label strip */}
-        <div className="absolute bottom-0 left-0 right-0 border-t-2 border-[#1C2840] bg-[#1C2840] px-1 py-[3px]">
-          <p className="text-center font-heading text-[5px] leading-none text-[#F0C040] group-hover:text-[#E8435A]">★ CAST WALL</p>
-        </div>
-      </button>
-
-      {/* Vanity light strip */}
-      <div className="pointer-events-none absolute left-1/2 top-[6%] z-[3] h-[4%] w-[30%] -translate-x-1/2 border-2 border-[#1C2840] bg-[#3A3A3A]">
-        {[8, 28, 48, 68, 88].map((left, i) => (
-          <div
-            key={i}
-            className="prop-flicker absolute top-1/2 h-[8px] w-[8px] -translate-y-1/2 rounded-full border-[1.5px] border-[#1C2840] bg-[#F0C040]"
-            style={{ left: `${left}%`, animationDelay: `${i * 0.25}s` }}
-          />
-        ))}
-      </div>
-
-      {/* Large mirror */}
-      <div className="pointer-events-none absolute left-1/2 top-[5%] z-[3] h-[35%] w-[22%] -translate-x-1/2 border-[5px] border-[#C8A000] outline outline-2 outline-offset-[-7px] outline-[#1C2840]"
-        style={{ background: "linear-gradient(135deg,#E8EDF5 0%,#C8D0E0 40%,#E8EDF5 70%,#D0D8EC 100%)" }}>
-        <div className="absolute left-[10%] top-[10%] h-[40%] w-[20%] bg-white/40" />
-      </div>
-
-      {/* Clothing rack bar */}
-      <div className="pointer-events-none absolute right-[5%] top-[10%] z-[3] h-[3px] w-[30%] border-2 border-[#1C2840] bg-[#888]" />
-      {/* Rack poles */}
-      <div className="pointer-events-none absolute right-[5%] top-[10%] z-[3] h-[26%] w-[2px] border-[1.5px] border-[#1C2840] bg-[#666]" />
-      <div className="pointer-events-none absolute right-[33%] top-[10%] z-[3] h-[26%] w-[2px] border-[1.5px] border-[#1C2840] bg-[#666]" />
-
-      {/* Garments */}
-      {[
-        { right: "6%", bg: "#E8435A" },
-        { right: "12%", bg: "#5C9BD6" },
-        { right: "18%", bg: "#F0C040" },
-        { right: "24%", bg: "#9B59B6" },
-      ].map(({ right, bg }, i) => (
-        <div
-          key={i}
-          className="pointer-events-none absolute top-[14%] z-[4] h-[16%] w-[5%] rounded-b border-2 border-t-0 border-[#1C2840]"
-          style={{ right, background: bg }}
-        />
-      ))}
-
-      {/* Makeup table */}
-      <div className="pointer-events-none absolute bottom-[14%] left-[5%] z-[5] h-[10%] w-[28%] border-3 border-[#1C2840] bg-[#C8A060]" />
-
-      {/* Makeup products */}
-      {[
-        { left: "8%", bg: "#E8435A", h: "7%" },
-        { left: "12%", bg: "#F0C040", h: "7%" },
-        { left: "16%", bg: "#5C9BD6", h: "7%" },
-        { left: "20%", bg: "#E8435A", h: "5%" },
-      ].map(({ left, bg, h }, i) => (
-        <div
-          key={i}
-          className="pointer-events-none absolute bottom-[22%] z-[6] w-[2.5%] rounded-sm border-2 border-[#1C2840]"
-          style={{ left, background: bg, height: h }}
-        />
-      ))}
-
-      {/* Small mirror on table */}
-      <div className="pointer-events-none absolute bottom-[22%] left-[8%] z-[6] h-[10%] w-[5%] border-3 border-[#C8A000] bg-[#D8E0F0]" />
-
-      {/* Stool */}
-      <div className="pointer-events-none absolute bottom-[14%] left-[38%] z-[5] h-[7%] w-[8%] border-3 border-[#1C2840] bg-[#5C3317]" />
-      <div className="pointer-events-none absolute bottom-[10%] left-[40%] z-[4] h-[10%] w-[1.5%] border-2 border-[#1C2840] bg-[#3A2010]" />
-      <div className="pointer-events-none absolute bottom-[10%] left-[46%] z-[4] h-[10%] w-[1.5%] border-2 border-[#1C2840] bg-[#3A2010]" />
-
-      {/* Purple rug */}
-      <div
-        className="pointer-events-none absolute bottom-[8%] left-1/2 z-[4] h-[7%] w-[55%] -translate-x-1/2 border-2 border-[#1C2840]"
-        style={{ background: "repeating-linear-gradient(90deg,#8050A0 0 12%,#A070C0 12% 24%)" }}
-      />
-    </>
-  );
-}
-
-function PhotoRoomDecor() {
-  return (
-    <>
-      {/* Wall tint */}
-      <div className="pointer-events-none absolute left-0 right-0 top-0 z-[1] h-[42%] border-b-2 border-[#1C2840] bg-[#8CB4DC]/12" />
-
-      {/* Backdrop stands */}
-      <div className="pointer-events-none absolute left-[29%] top-0 z-[1] h-[90%] w-[2px] border-[1.5px] border-[#1C2840] bg-[#555]" />
-      <div className="pointer-events-none absolute right-[29%] top-0 z-[1] h-[90%] w-[2px] border-[1.5px] border-[#1C2840] bg-[#555]" />
-
-      {/* Backdrop paper */}
-      <div
-        className="pointer-events-none absolute left-1/2 top-0 z-[2] h-[60%] w-[42%] -translate-x-1/2 border-x-3 border-b-3 border-[#1C2840]"
-        style={{ background: "linear-gradient(180deg,#F5ECD8 0%,#E8D8BC 100%)" }}
-      />
-
-      {/* Studio light arms */}
-      <div
-        className="pointer-events-none absolute left-[8%] top-0 z-[3] h-[30%] w-[2px] origin-top border-[1.5px] border-[#1C2840] bg-[#888]"
-        style={{ transform: "rotate(20deg)" }}
-      />
-      <div
-        className="pointer-events-none absolute right-[8%] top-0 z-[3] h-[30%] w-[2px] origin-top border-[1.5px] border-[#1C2840] bg-[#888]"
-        style={{ transform: "rotate(-20deg)" }}
-      />
-
-      {/* Studio lights */}
-      <div
-        className="prop-flicker pointer-events-none absolute left-[4%] top-[20%] z-[3] h-[6%] w-[12%] rounded-sm border-2 border-[#1C2840] bg-[#F0C040]"
-        style={{ transform: "rotate(20deg)", animationDuration: "4.1s" }}
-      />
-      <div
-        className="prop-flicker pointer-events-none absolute right-[4%] top-[20%] z-[3] h-[6%] w-[12%] rounded-sm border-2 border-[#1C2840] bg-[#F0C040]"
-        style={{ transform: "rotate(-20deg)", animationDuration: "3.7s" }}
-      />
-
-      {/* Ring light */}
-      <div
-        className="prop-flicker pointer-events-none absolute left-[8%] top-[5%] z-[3] h-[22%] w-[16%] rounded-full border-[5px] border-[#F0C040]"
-        style={{ animationDuration: "5.9s" }}
-      />
-      {/* Ring light stand */}
-      <div className="pointer-events-none absolute left-[14%] top-[22%] z-[2] h-[25%] w-[2px] border-[1.5px] border-[#1C2840] bg-[#888]" />
-
-      {/* Photo print on wall */}
-      <div className="pointer-events-none absolute right-[5%] top-[8%] z-[3] h-[16%] w-[12%] border-3 border-[#1C2840] bg-[#E8D8C8]">
-        <div className="absolute inset-1 bg-[#9BB8D0]" />
-      </div>
-
-      {/* Tripod legs */}
-      <div
-        className="pointer-events-none absolute bottom-0 right-[16%] z-[5] h-[30%] w-[2px] origin-bottom border-[1.5px] border-[#1C2840] bg-[#555]"
-        style={{ transform: "rotate(-15deg)" }}
-      />
-      <div
-        className="pointer-events-none absolute bottom-0 right-[8%] z-[5] h-[30%] w-[2px] origin-bottom border-[1.5px] border-[#1C2840] bg-[#555]"
-        style={{ transform: "rotate(15deg)" }}
-      />
-      <div className="pointer-events-none absolute bottom-0 right-[12%] z-[5] h-[38%] w-[2px] border-[1.5px] border-[#1C2840] bg-[#555]" />
-
-      {/* Camera body */}
-      <div className="pointer-events-none absolute bottom-[34%] right-[6%] z-[6] h-[9%] w-[14%] border-2 border-[#1C2840] bg-[#222]">
-        <div className="absolute left-[12%] top-1/2 h-[80%] w-[35%] -translate-y-1/2 rounded-full border-2 border-[#1C2840] bg-[#5C9BD6]" />
-        {/* Hot shoe */}
-        <div className="absolute left-[30%] top-[-40%] h-[40%] w-[20%] border-2 border-[#1C2840] bg-[#333]" />
-      </div>
-
-      {/* Preview monitor */}
-      <div className="pointer-events-none absolute bottom-[16%] left-[5%] z-[5] h-[14%] w-[16%] border-3 border-[#1C2840] bg-[#1C2840]">
-        <div
-          className="absolute inset-[3px]"
-          style={{ background: "linear-gradient(135deg,#2A4080 0%,#1A3060 100%)" }}
-        />
-        <div className="absolute bottom-[-25%] left-[35%] right-[35%] h-[25%] border-2 border-[#1C2840] bg-[#444]" />
-      </div>
-
-      {/* Equipment bag */}
-      <div className="pointer-events-none absolute bottom-[8%] left-[5%] z-[5] h-[14%] w-[12%] rounded-sm border-3 border-[#1C2840] bg-[#3A3A50]">
-        <div className="absolute left-[20%] right-[20%] top-[-20%] h-[20%] rounded-t border-2 border-b-0 border-[#1C2840] bg-[#3A3A50]" />
-      </div>
-
-      {/* Floor rug */}
-      <div
-        className="pointer-events-none absolute bottom-[8%] left-1/2 z-[4] h-[6%] w-[45%] -translate-x-1/2 border-2 border-[#1C2840]"
-        style={{ background: "repeating-linear-gradient(90deg,#3A5070 0 12%,#5070A0 12% 24%)" }}
+        className="pointer-events-none absolute bottom-[5%] left-1/2 z-[2] h-[7%] w-[55%] -translate-x-1/2 border-2 border-[#1C2840]"
+        style={{ background: "repeating-linear-gradient(90deg,#5040A0 0 10%,#7060C0 10% 20%)" }}
       />
     </>
   );

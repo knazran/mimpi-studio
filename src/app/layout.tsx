@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { CopilotKit } from "@copilotkit/react-core";
-import { Press_Start_2P, VT323 } from "next/font/google";
+import { Press_Start_2P, VT323, Lora } from "next/font/google";
 import "./globals.css";
 import "@copilotkit/react-ui/styles.css";
 
@@ -18,6 +18,14 @@ const vt323 = VT323({
   display: "swap",
 });
 
+const lora = Lora({
+  weight: ["400", "500", "600"],
+  style: ["normal", "italic"],
+  subsets: ["latin"],
+  variable: "--font-lora",
+  display: "swap",
+});
+
 export const metadata: Metadata = {
   title: "Mimpi Studio",
   description: "Generate visual novels from prose with AI agents",
@@ -29,7 +37,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${pressStart2P.variable} ${vt323.variable}`}>
+    <html lang="en" className={`${pressStart2P.variable} ${vt323.variable} ${lora.variable}`}>
       <body>
         <CopilotKit
           runtimeUrl="/api/copilotkit"
