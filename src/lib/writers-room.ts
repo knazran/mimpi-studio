@@ -6,16 +6,17 @@ export type AgentWorkflowState =
   | "done"
   | "waiting"
   | "reviewing"
-  | "retrying";
+  | "retrying"
+  | "generating";
 
 export type AttentionLevel = "none" | "low" | "high" | "critical";
 
-export type RoomId = "writers-room" | "actors-room" | "photo-room";
+export type RoomId = "agent-studio";
+export type ViewId = RoomId | "cast-list" | "background-list";
 
 export type AgentRole =
   | "Director"
   | "Scene Writer"
-  | "Renderer"
   | "Casting"
   | "Acting Director"
   | "BG Photographer";
@@ -53,6 +54,13 @@ export type PendingAction = {
   castId?: string;
 };
 
+export type LogEntry =
+  | { kind: "chunk";           text: string;     timestamp: string }
+  | { kind: "tool_call";       toolName: string; input: string;  timestamp: string }
+  | { kind: "tool_result";     toolName: string; result: string; timestamp: string }
+  | { kind: "output";          text: string;     timestamp: string }
+  | { kind: "generated_asset"; filePath: string; message: string; timestamp: string };
+
 export type WritersRoomAgent = {
   id: string;
   displayName: string;
@@ -74,6 +82,7 @@ export type WritersRoomAgent = {
   lastUpdated: string;
   progressDetail?: string;
   eventTrail: string[];
+  logEntries: LogEntry[];
 };
 
 export type WritersRoomFeedItem = {
@@ -110,152 +119,95 @@ export type WritersRoomEvent =
       agentId: string;
       actionId: string;
       resolution: string;
-    };
-
-export const mockCasts: MockCastAsset[] = [
-  {
-    id: "vivian-base",
-    characterName: "Vivian",
-    accentColor: "#E8435A",
-    variants: ["neutral", "happy", "sad", "surprised"],
-  },
-  {
-    id: "marco-base",
-    characterName: "Marco",
-    accentColor: "#2F80ED",
-    variants: ["neutral", "confident", "worried"],
-  },
-  {
-    id: "elena-base",
-    characterName: "Elena",
-    accentColor: "#00A676",
-    variants: ["neutral", "curious", "stern"],
-  },
-];
-
-export const mockBackgrounds: MockBackgroundAsset[] = [
-  {
-    id: "library-day",
-    name: "Library — Day",
-    color: "#8B7355",
-    tags: ["interior", "daytime", "quiet"],
-  },
-  {
-    id: "cafe-evening",
-    name: "Café — Evening",
-    color: "#C4714B",
-    tags: ["interior", "evening", "cozy"],
-  },
-  {
-    id: "park-sunset",
-    name: "Park — Sunset",
-    color: "#E8A040",
-    tags: ["exterior", "sunset", "open"],
-  },
-];
+    }
+  | { type: "agent_log_chunk";       agentId: string; chunk: string }
+  | { type: "agent_tool_call";       agentId: string; toolName: string; input: string }
+  | { type: "agent_tool_result";     agentId: string; toolName: string; result: string }
+  | { type: "agent_output_complete"; agentId: string; output: string }
+  | { type: "asset_generated"; agentId: string; assetType: "portrait" | "background" | "portrait-variant"; assetId: string; filePath: string; message: string };
 
 export const baselineWritersRoomAgents: WritersRoomAgent[] = [
-  // Writers Room
   {
     id: "director",
     displayName: "Visual Novel Director",
     role: "Director",
-    roomId: "writers-room",
+    roomId: "agent-studio",
     state: "idle",
     message: "Ready to receive prose.",
     attentionLevel: "none",
-    station: { label: "Director's Desk", x: 50, y: 28 },
+    station: { label: "Director's Desk", x: 18, y: 32 },
     sprite: { initials: "D", accent: "#E8435A" },
     lastUpdated: "09:00",
     progressDetail: "Awaiting prose input",
     eventTrail: ["Standing by"],
+    logEntries: [],
+  },
+  {
+    id: "casting",
+    displayName: "Casting Director",
+    role: "Casting",
+    roomId: "agent-studio",
+    state: "idle",
+    message: "Ready to cast characters.",
+    attentionLevel: "none",
+    station: { label: "Casting Desk", x: 50, y: 32 },
+    sprite: { initials: "CD", accent: "#F2C94C" },
+    lastUpdated: "09:00",
+    progressDetail: "Cast wall empty",
+    eventTrail: ["Cast wall standing by"],
+    logEntries: [],
+  },
+  {
+    id: "bg-photo",
+    displayName: "BG Photographer",
+    role: "BG Photographer",
+    roomId: "agent-studio",
+    state: "idle",
+    message: "Ready to assign backgrounds.",
+    attentionLevel: "none",
+    station: { label: "BG Library", x: 82, y: 32 },
+    sprite: { initials: "BP", accent: "#5C9BD6" },
+    lastUpdated: "09:00",
+    progressDetail: "Library indexed",
+    eventTrail: ["BG library ready"],
+    logEntries: [],
   },
   {
     id: "scene-writer",
     displayName: "Scene Writer",
     role: "Scene Writer",
-    roomId: "writers-room",
+    roomId: "agent-studio",
     state: "idle",
     message: "Waiting for character cast before scripting.",
     attentionLevel: "none",
-    station: { label: "Script Desk", x: 22, y: 68 },
+    station: { label: "Script Desk", x: 18, y: 68 },
     sprite: { initials: "SW", accent: "#2F80ED" },
     lastUpdated: "09:00",
     progressDetail: "Scene queue empty",
     eventTrail: ["Script desk ready"],
-  },
-  {
-    id: "renderer",
-    displayName: "Renderer",
-    role: "Renderer",
-    roomId: "writers-room",
-    state: "idle",
-    message: "Preview shell prepared.",
-    attentionLevel: "none",
-    station: { label: "Preview Bay", x: 78, y: 68 },
-    sprite: { initials: "R", accent: "#9B51E0" },
-    lastUpdated: "09:00",
-    progressDetail: "Awaiting scene spec",
-    eventTrail: ["Preview bay ready"],
-  },
-  // Actor's Room
-  {
-    id: "casting",
-    displayName: "Casting Director",
-    role: "Casting",
-    roomId: "actors-room",
-    state: "idle",
-    message: "Ready to cast characters.",
-    attentionLevel: "none",
-    station: { label: "Cast Wall", x: 32, y: 42 },
-    sprite: { initials: "CD", accent: "#F2C94C" },
-    lastUpdated: "09:00",
-    progressDetail: "Cast wall empty",
-    eventTrail: ["Cast wall standing by"],
+    logEntries: [],
   },
   {
     id: "acting-dir",
     displayName: "Acting Director",
     role: "Acting Director",
-    roomId: "actors-room",
+    roomId: "agent-studio",
     state: "idle",
     message: "Waiting for cast to be finalized.",
     attentionLevel: "none",
-    station: { label: "Acting Stage", x: 68, y: 42 },
+    station: { label: "Acting Stage", x: 50, y: 68 },
     sprite: { initials: "AD", accent: "#00A676" },
     lastUpdated: "09:00",
     progressDetail: "Stage empty",
     eventTrail: ["Acting stage ready"],
-  },
-  // Photo Room
-  {
-    id: "bg-photo",
-    displayName: "BG Photographer",
-    role: "BG Photographer",
-    roomId: "photo-room",
-    state: "idle",
-    message: "Ready to assign backgrounds.",
-    attentionLevel: "none",
-    station: { label: "BG Library", x: 50, y: 45 },
-    sprite: { initials: "BP", accent: "#5C9BD6" },
-    lastUpdated: "09:00",
-    progressDetail: "Library indexed",
-    eventTrail: ["BG library ready"],
-  },
-];
-
-export const demoWritersRoomEvents: WritersRoomEvent[] = [
-  { type: "prose_received", agentId: "director" },
-  { type: "characters_identified", agentId: "director" },
-  { type: "parallel_agents_started" },
-  { type: "cast_missing", agentId: "casting", characterName: "Vivian" },
-  { type: "background_missing", agentId: "bg-photo", sceneName: "Library Scene" },
+    logEntries: [],
+  }
 ];
 
 function makeTimestamp(minuteOffset: number): string {
-  const base = 9 * 60 + 5;
-  const total = base + minuteOffset;
-  const h = Math.floor(total / 60);
+  const now = new Date();
+  const total = now.getHours() * 60 + now.getMinutes() + minuteOffset;
+  const h = Math.floor(total / 60) % 24;
   const m = total % 60;
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
@@ -267,6 +219,7 @@ export function reduceWritersRoomEvents(
   const agents = initialAgents.map((agent) => ({
     ...agent,
     eventTrail: [...agent.eventTrail],
+    logEntries: [...agent.logEntries],
     pendingAction: agent.pendingAction ? { ...agent.pendingAction } : undefined,
   }));
   const feed: WritersRoomFeedItem[] = [];
@@ -283,17 +236,17 @@ export function reduceWritersRoomEvents(
       agent.progressDetail = "Prose received";
       agent.lastUpdated = ts;
       agent.eventTrail.push("Prose received");
-      feed.push({ id: `prose_received-${ts}`, agentId: "director", roomId: "writers-room", message: "Director: Prose received — parsing story structure.", timestamp: ts });
+      feed.push({ id: `prose_received-${ts}`, agentId: "director", roomId: "agent-studio", message: "Director: Prose received — parsing story structure.", timestamp: ts });
       return;
     }
 
     if (event.type === "characters_identified") {
       const agent = agents.find((a) => a.id === "director")!;
       agent.message = "Characters identified — firing parallel agents.";
-      agent.progressDetail = "3 characters found";
+      agent.progressDetail = "Characters identified";
       agent.lastUpdated = ts;
-      agent.eventTrail.push("3 characters identified: Vivian, Marco, Elena");
-      feed.push({ id: `chars-${ts}`, agentId: "director", roomId: "writers-room", message: "Director: Identified 3 characters — Vivian, Marco, Elena.", timestamp: ts });
+      agent.eventTrail.push("Characters identified");
+      feed.push({ id: `chars-${ts}`, agentId: "director", roomId: "agent-studio", message: "Director: Characters identified — dispatching parallel agents.", timestamp: ts });
       return;
     }
 
@@ -302,7 +255,6 @@ export function reduceWritersRoomEvents(
       const bgPhoto = agents.find((a) => a.id === "bg-photo")!;
       const sceneWriter = agents.find((a) => a.id === "scene-writer")!;
       const actingDir = agents.find((a) => a.id === "acting-dir")!;
-      const renderer = agents.find((a) => a.id === "renderer")!;
 
       casting.state = "working";
       casting.message = "Scanning cast library for character matches.";
@@ -328,13 +280,7 @@ export function reduceWritersRoomEvents(
       actingDir.lastUpdated = ts;
       actingDir.eventTrail.push("Waiting on casting");
 
-      renderer.state = "waiting";
-      renderer.message = "Waiting for scene spec before rendering.";
-      renderer.progressDetail = "Awaiting scene spec";
-      renderer.lastUpdated = ts;
-      renderer.eventTrail.push("Waiting on scene writer");
-
-      feed.push({ id: `parallel-${ts}`, agentId: "director", roomId: "writers-room", message: "Director: Parallel agents started across all rooms.", timestamp: ts });
+      feed.push({ id: `parallel-${ts}`, agentId: "director", roomId: "agent-studio", message: "Director: Parallel agents started.", timestamp: ts });
       return;
     }
 
@@ -354,13 +300,12 @@ export function reduceWritersRoomEvents(
         description: `No existing cast matches "${event.characterName}". Pick from the library or generate a new one.`,
         primaryActionLabel: "Open Cast Picker ▶",
         secondaryActionLabel: "Skip character",
-        evidence: `Character appears in 4 scenes. Suggested style: warm, expressive, contemporary.`,
+        evidence: `Character "${event.characterName}" was referenced in the prose but has no registry entry.`,
         resolutionStatus: "open",
         kind: "cast-selection",
         characterName: event.characterName,
-        availableCasts: mockCasts,
       };
-      feed.push({ id: `cast-missing-${ts}`, agentId: "casting", roomId: "actors-room", message: `Casting: No cast found for ${event.characterName} — input needed.`, timestamp: ts });
+      feed.push({ id: `cast-missing-${ts}`, agentId: "casting", roomId: "agent-studio", message: `Casting: No cast found for ${event.characterName} — input needed.`, timestamp: ts });
       return;
     }
 
@@ -380,13 +325,12 @@ export function reduceWritersRoomEvents(
         description: `No background is assigned to "${event.sceneName}". Pick from the library or generate a new one.`,
         primaryActionLabel: "Open BG Picker ▶",
         secondaryActionLabel: "Use placeholder",
-        evidence: `Scene is interior, daytime. Mood: calm, academic. Duration: ~3 minutes of screen time.`,
+        evidence: `Scene "${event.sceneName}" requires a background that is not yet in the registry.`,
         resolutionStatus: "open",
         kind: "background-selection",
         sceneName: event.sceneName,
-        availableBackgrounds: mockBackgrounds,
       };
-      feed.push({ id: `bg-missing-${ts}`, agentId: "bg-photo", roomId: "photo-room", message: `BG Photographer: No background for ${event.sceneName} — input needed.`, timestamp: ts });
+      feed.push({ id: `bg-missing-${ts}`, agentId: "bg-photo", roomId: "agent-studio", message: `BG Photographer: No background for ${event.sceneName} — input needed.`, timestamp: ts });
       return;
     }
 
@@ -403,16 +347,16 @@ export function reduceWritersRoomEvents(
         agentId: "acting-dir",
         severity: "warning",
         title: `${event.characterName} — ${event.requiredEmotion} variant`,
-        description: `Scene 3 requires ${event.characterName} in a "${event.requiredEmotion}" emotional state. This variant doesn't exist yet.`,
+        description: `The scene requires ${event.characterName} in a "${event.requiredEmotion}" emotional state. This portrait variant doesn't exist yet.`,
         primaryActionLabel: "Generate Variant ▶",
-        evidence: `Cast: ${event.characterName} (${event.castId}). Required emotion: ${event.requiredEmotion}. Used in scene 3, line 14.`,
+        evidence: `Character: ${event.characterName} (${event.castId}). Required emotion: ${event.requiredEmotion}.`,
         resolutionStatus: "open",
         kind: "variant-generation",
         characterName: event.characterName,
         requiredEmotion: event.requiredEmotion,
         castId: event.castId,
       };
-      feed.push({ id: `variant-${ts}`, agentId: "acting-dir", roomId: "actors-room", message: `Acting Director: ${event.characterName} needs "${event.requiredEmotion}" variant.`, timestamp: ts });
+      feed.push({ id: `variant-${ts}`, agentId: "acting-dir", roomId: "agent-studio", message: `Acting Director: ${event.characterName} needs "${event.requiredEmotion}" variant.`, timestamp: ts });
       return;
     }
 
@@ -424,7 +368,7 @@ export function reduceWritersRoomEvents(
       agent.progressDetail = "Scene spec complete";
       agent.lastUpdated = ts;
       agent.eventTrail.push("Scene spec produced");
-      feed.push({ id: `spec-${ts}`, agentId: "scene-writer", roomId: "writers-room", message: "Scene Writer: Scene spec complete.", timestamp: ts });
+      feed.push({ id: `spec-${ts}`, agentId: "scene-writer", roomId: "agent-studio", message: "Scene Writer: Scene spec complete.", timestamp: ts });
       return;
     }
 
@@ -435,20 +379,12 @@ export function reduceWritersRoomEvents(
       agent.progressDetail = "Final review";
       agent.lastUpdated = ts;
       agent.eventTrail.push("Scene check passed");
-      feed.push({ id: `check-${ts}`, agentId: "director", roomId: "writers-room", message: "Director: Scene check passed — final review.", timestamp: ts });
+      feed.push({ id: `check-${ts}`, agentId: "director", roomId: "agent-studio", message: "Director: Scene check passed — final review.", timestamp: ts });
       return;
     }
 
     if (event.type === "render_complete") {
       const director = agents.find((a) => a.id === "director")!;
-      const renderer = agents.find((a) => a.id === "renderer")!;
-
-      renderer.state = "done";
-      renderer.message = "Preview rendered — visual novel ready.";
-      renderer.attentionLevel = "none";
-      renderer.progressDetail = "Render complete";
-      renderer.lastUpdated = ts;
-      renderer.eventTrail.push("Render complete");
 
       director.state = "done";
       director.message = "All systems green. Visual novel is ready.";
@@ -457,27 +393,101 @@ export function reduceWritersRoomEvents(
       director.lastUpdated = ts;
       director.eventTrail.push("Project signed off");
 
-      feed.push({ id: `render-${ts}`, agentId: "renderer", roomId: "writers-room", message: "Renderer: Visual novel is ready to preview.", timestamp: ts });
+      feed.push({ id: `render-${ts}`, agentId: "director", roomId: "agent-studio", message: "Director: Visual novel is ready to preview.", timestamp: ts });
       return;
     }
 
     if (event.type === "user_action_resolved") {
       const agent = agents.find((a) => a.id === event.agentId);
       if (!agent) return;
-      agent.state = "working";
-      agent.message = `Continuing after "${event.resolution}".`;
+      const isGenerating = event.resolution.startsWith("Generate");
+      agent.state = isGenerating ? "generating" : "working";
+      agent.message = isGenerating
+        ? "Generating asset — this may take a minute."
+        : `Continuing after "${event.resolution}".`;
       agent.attentionLevel = "none";
       agent.lastUpdated = ts;
       agent.pendingAction = undefined;
-      agent.progressDetail = "Resuming workflow";
+      agent.progressDetail = isGenerating ? "Generation in progress" : "Resuming workflow";
       agent.eventTrail.push(`Resolved: ${event.resolution}`);
       feed.push({
         id: `resolved-${ts}`,
         agentId: agent.id,
         roomId: agent.roomId,
-        message: `${agent.displayName} resolved: ${event.resolution}`,
+        message: `${agent.displayName}: generating asset.`,
         timestamp: ts,
       });
+      return;
+    }
+
+    if (event.type === "asset_generated") {
+      const agent = agents.find((a) => a.id === event.agentId);
+      if (!agent) return;
+      agent.state = "done";
+      agent.message = event.message;
+      agent.attentionLevel = "none";
+      agent.progressDetail = "Asset generated";
+      agent.lastUpdated = ts;
+      agent.eventTrail.push(`Generated: ${event.assetId}`);
+      agent.logEntries.push({
+        kind: "generated_asset",
+        filePath: event.filePath,
+        message: event.message,
+        timestamp: ts,
+      });
+      feed.push({
+        id: `asset-gen-${event.assetId}-${ts}`,
+        agentId: agent.id,
+        roomId: agent.roomId,
+        message: `${agent.displayName}: ${event.message}`,
+        timestamp: ts,
+      });
+      return;
+    }
+
+    if (event.type === "agent_log_chunk") {
+      const agent = agents.find((a) => a.id === event.agentId);
+      if (!agent) return;
+      if (agent.state === "waiting" || agent.state === "idle") {
+        agent.state = "working";
+        agent.message = "Processing...";
+        agent.lastUpdated = ts;
+      }
+      const last = agent.logEntries[agent.logEntries.length - 1];
+      if (last && last.kind === "chunk") {
+        last.text += event.chunk;
+      } else {
+        agent.logEntries.push({ kind: "chunk", text: event.chunk, timestamp: ts });
+      }
+      return;
+    }
+
+    if (event.type === "agent_tool_call") {
+      const agent = agents.find((a) => a.id === event.agentId);
+      if (!agent) return;
+      agent.logEntries.push({ kind: "tool_call", toolName: event.toolName, input: event.input, timestamp: ts });
+      return;
+    }
+
+    if (event.type === "agent_tool_result") {
+      const agent = agents.find((a) => a.id === event.agentId);
+      if (!agent) return;
+      agent.logEntries.push({ kind: "tool_result", toolName: event.toolName, result: event.result, timestamp: ts });
+      return;
+    }
+
+    if (event.type === "agent_output_complete") {
+      const agent = agents.find((a) => a.id === event.agentId);
+      if (!agent) return;
+      agent.logEntries = agent.logEntries.filter((e) => e.kind !== "chunk");
+      agent.logEntries.push({ kind: "output", text: event.output, timestamp: ts });
+      if (!agent.pendingAction && agent.state !== "done" && agent.state !== "reviewing") {
+        agent.state = "done";
+        agent.message = "Step complete.";
+        agent.lastUpdated = ts;
+        agent.eventTrail.push("Step complete");
+        feed.push({ id: `done-${agent.id}-${ts}`, agentId: agent.id, roomId: agent.roomId, message: `${agent.displayName}: step complete.`, timestamp: ts });
+      }
     }
   });
 
