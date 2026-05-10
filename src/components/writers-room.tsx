@@ -247,7 +247,7 @@ function LiveFeed({
     >
       <div className="shrink-0">
         <p className="font-heading text-[8px] uppercase tracking-[0.2em] text-[#1C3A2A]">
-          Story Log
+          Work Log
         </p>
         <h1 className="mt-3 font-heading text-[14px] leading-tight text-[#1C2840]">
           Mimpi Studio

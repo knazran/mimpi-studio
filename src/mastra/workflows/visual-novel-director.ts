@@ -90,6 +90,16 @@ const analyzeSceneStep = createStep({
   }),
   execute: async ({ inputData }) => {
     const { prose, sceneId } = inputData;
+
+    // Write the prose sidecar now so rerunSceneAndValidate can find it even
+    // if the workflow later suspends (castingStep/backgroundStep) before sceneCheckStep.
+    const scenesDir = await ensureScenesDir();
+    await fs.promises.writeFile(
+      path.join(scenesDir, `${sceneId}.meta.json`),
+      JSON.stringify({ prose, sceneId }, null, 2),
+      'utf-8',
+    );
+
     try {
       if (!extractSceneElementsTool.execute) {
         throw new Error('extractSceneElementsTool.execute is not defined');
@@ -151,30 +161,32 @@ const castingStep = createStep({
     summary: z.string(),
   }),
   suspendSchema: z.object({ missingCharacters: z.array(z.string()) }),
-  resumeSchema: z.object({ resolved: z.literal(true) }),
+  resumeSchema: z.object({ resolved: z.literal(true), forcePass: z.boolean().optional() }),
   execute: async ({ inputData, suspend, resumeData }) => {
     const { sceneId, characters, prose, setting, mood, summary } = inputData;
     const passthrough = { prose, sceneId, characters, setting, mood, summary };
 
-    // Re-read registry every time (covers first run and any resume attempt)
-    const missing: string[] = [];
-    try {
-      for (const char of characters) {
-        if (!lookupCharacterByName(char)) missing.push(char);
+    // Skip the name check when forcePass is set — the user explicitly picked an
+    // existing character, so we trust them and let the scene writer reconcile names.
+    if (!resumeData?.forcePass) {
+      const missing: string[] = [];
+      try {
+        for (const char of characters) {
+          if (!lookupCharacterByName(char)) missing.push(char);
+        }
+      } catch {
+        // Registry unavailable — treat as all missing to be safe
       }
-    } catch {
-      // Registry unavailable — treat as all missing to be safe
+
+      if (missing.length > 0) {
+        for (const char of missing) {
+          emitSceneEvent(sceneId, { type: 'cast_missing', agentId: 'casting', characterName: char });
+        }
+        return suspend({ missingCharacters: missing });
+      }
     }
 
-    if (missing.length > 0) {
-      for (const char of missing) {
-        emitSceneEvent(sceneId, { type: 'cast_missing', agentId: 'casting', characterName: char });
-      }
-      return suspend({ missingCharacters: missing });
-    }
-
-    // All characters confirmed in registry.
-    // On resume, return a synthetic report — the assets were just generated.
+    // All characters confirmed (or user force-passed after manual selection).
     if (resumeData?.resolved) {
       return {
         castingReport: `Casting confirmed: all ${characters.length} character(s) found in registry.`,
@@ -394,7 +406,8 @@ const sceneCheckStep = createStep({
       };
     }
 
-    await fs.promises.writeFile(scenePath, JSON.stringify(script, null, 2), 'utf-8');
+    const finalScript = { ...script, sceneId };
+    await fs.promises.writeFile(scenePath, JSON.stringify(finalScript, null, 2), 'utf-8');
 
     // Sidecar: store original prose so rerunSceneAndValidate can re-invoke the scene writer
     const metaPath = path.join(scenesDir, `${sceneId}.meta.json`);

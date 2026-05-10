@@ -13,18 +13,16 @@ function extractMeta(data: unknown): { title: string; description: string | null
   if (typeof data !== 'object' || data === null) return { title: 'Untitled Scene', description: null };
   const d = data as Record<string, unknown>;
 
-  // Shape 1: { meta: { title, description } }
-  if (d.meta && typeof d.meta === 'object') {
-    const meta = d.meta as Record<string, unknown>;
-    return {
-      title: typeof meta.title === 'string' ? meta.title : 'Untitled Scene',
-      description: typeof meta.description === 'string' ? meta.description : null,
-    };
+  // SceneScript shape: { metadata: { title, directorNotes } }
+  if (d.metadata && typeof d.metadata === 'object') {
+    const meta = d.metadata as Record<string, unknown>;
+    const title = typeof meta.title === 'string' ? meta.title : 'Untitled Scene';
+    const notes = Array.isArray(meta.directorNotes) ? meta.directorNotes : [];
+    const description = typeof notes[0] === 'string' ? notes[0] : null;
+    return { title, description };
   }
 
-  // Shape 2: { scene: { id } } or { sceneId }
-  const id = typeof d.sceneId === 'string' ? d.sceneId : null;
-  return { title: id ?? 'Untitled Scene', description: null };
+  return { title: 'Untitled Scene', description: null };
 }
 
 export async function GET() {
