@@ -42,3 +42,10 @@ next-env.d.ts
 
 .mastra/
 
+# Mastra persistent storage
+mastra.db
+mastra.db-shm
+mastra.db-wal
+*.duckdb
+*.duckdb.wal
+mastra-duckdb/
