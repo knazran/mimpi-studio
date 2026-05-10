@@ -1,28 +1,29 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #EDE8C8;
+  --foreground: #1C2840;
+  --gba-primary: #1C3A2A;
+  --gba-accent: #E8435A;
+  --gba-gold: #F0C040;
+  --gba-blue: #5C9BD6;
+  --gba-border: #1C2840;
+  --gba-panel: #F8F4E0;
+  --gba-canvas: #8DB87A;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: "Avenir Next", "Trebuchet MS", Verdana, sans-serif;
+  --font-sans: var(--font-vt323), "Courier New", monospace;
+  --font-heading: var(--font-press-start), monospace;
   --font-mono: "SFMono-Regular", Consolas, monospace;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: "Avenir Next", "Trebuchet MS", Verdana, sans-serif;
+  font-family: var(--font-vt323), "Courier New", monospace;
 }
 
 body,
@@ -37,6 +38,80 @@ button {
 button[aria-label="Web Inspector"],
 div[role="note"] {
   display: none !important;
+}
+
+/* ── GBA dialog box panel ── */
+.pixel-panel {
+  background: var(--gba-panel);
+  border: 4px solid var(--gba-border);
+  box-shadow: 4px 4px 0 var(--gba-border);
+  outline: 2px solid var(--gba-border);
+  outline-offset: -8px;
+}
+
+/* ── GBA-style button (hard drop shadow, no radius) ── */
+.pixel-btn {
+  border: 3px solid var(--gba-border);
+  box-shadow: 0 4px 0 var(--gba-border);
+  cursor: pointer;
+  font-family: var(--font-press-start), monospace;
+  font-size: 8px;
+  letter-spacing: 0.05em;
+  padding: 12px 16px;
+  text-align: center;
+  text-transform: uppercase;
+  transition: box-shadow 0.05s steps(1), transform 0.05s steps(1);
+}
+
+.pixel-btn:hover {
+  box-shadow: 0 5px 0 var(--gba-border);
+  transform: translateY(-1px);
+}
+
+.pixel-btn:active {
+  box-shadow: 0 1px 0 var(--gba-border);
+  transform: translateY(3px);
+}
+
+/* ── Square pixel badge (border uses currentColor) ── */
+.pixel-badge {
+  border: 2px solid currentColor;
+  display: inline-block;
+  font-family: var(--font-vt323), monospace;
+  font-size: 16px;
+  line-height: 1;
+  padding: 2px 6px;
+  text-transform: uppercase;
+}
+
+/* ── GBA overworld tile checkerboard (per-room colors via CSS vars) ── */
+.tile-bg {
+  --tile-primary: #8DB87A;
+  --tile-secondary: #7BAE6B;
+  background-color: var(--tile-primary);
+  background-image:
+    linear-gradient(45deg, var(--tile-secondary) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--tile-secondary) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--tile-secondary) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--tile-secondary) 75%);
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  background-size: 16px 16px;
+}
+
+/* ── Blinking block cursor ── */
+.gba-blink::after {
+  animation: gba-blink 1s steps(1) infinite;
+  content: "█";
+}
+
+@keyframes gba-blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+/* ── Attention bounce (pixel-stepped) ── */
+.gba-attention {
+  animation: attention-pulse 1.3s steps(2, end) infinite;
 }
 
 @keyframes attention-pulse {

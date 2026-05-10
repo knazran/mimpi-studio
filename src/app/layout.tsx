@@ -1,11 +1,26 @@
 import type { Metadata } from "next";
 import { CopilotKit } from "@copilotkit/react-core";
+import { Press_Start_2P, VT323 } from "next/font/google";
 import "./globals.css";
 import "@copilotkit/react-ui/styles.css";
 
+const pressStart2P = Press_Start_2P({
+  weight: "400",
+  subsets: ["latin"],
+  variable: "--font-press-start",
+  display: "swap",
+});
+
+const vt323 = VT323({
+  weight: "400",
+  subsets: ["latin"],
+  variable: "--font-vt323",
+  display: "swap",
+});
+
 export const metadata: Metadata = {
-  title: "Writers Room",
-  description: "Human-in-the-loop multi-agent writers room interface",
+  title: "Mimpi Studio",
+  description: "Generate visual novels from prose with AI agents",
 };
 
 export default function RootLayout({
@@ -14,7 +29,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" className={`${pressStart2P.variable} ${vt323.variable}`}>
       <body>
         <CopilotKit
           runtimeUrl="/api/copilotkit"
