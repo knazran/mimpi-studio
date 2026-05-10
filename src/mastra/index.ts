@@ -1,7 +1,5 @@
 import { Mastra } from "@mastra/core/mastra";
-import { MastraCompositeStore } from "@mastra/core/storage";
 import { LibSQLStore } from "@mastra/libsql";
-import { DuckDBStore } from "@mastra/duckdb";
 import {
   Observability,
   DefaultExporter,
@@ -29,15 +27,9 @@ export const mastra = new Mastra({
   workflows: {
     visualNovelDirectorWorkflow,
   },
-  storage: new MastraCompositeStore({
-    id: "composite-storage",
-    default: new LibSQLStore({
-      id: "mastra-storage",
-      url: "file:./mastra.db",
-    }),
-    domains: {
-      observability: new DuckDBStore().observability,
-    },
+  storage: new LibSQLStore({
+    id: "mastra-storage",
+    url: "file:./mastra.db",
   }),
   observability: new Observability({
     configs: {
