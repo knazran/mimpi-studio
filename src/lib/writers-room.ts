@@ -79,6 +79,7 @@ export type WritersRoomAgent = {
     accent: string;
   };
   pendingAction?: PendingAction;
+  pendingActionQueue: PendingAction[];
   lastUpdated: string;
   progressDetail?: string;
   eventTrail: string[];
@@ -143,6 +144,7 @@ export const baselineWritersRoomAgents: WritersRoomAgent[] = [
     progressDetail: "Awaiting prose input",
     eventTrail: ["Standing by"],
     logEntries: [],
+    pendingActionQueue: [],
   },
   {
     id: "casting",
@@ -158,6 +160,7 @@ export const baselineWritersRoomAgents: WritersRoomAgent[] = [
     progressDetail: "Cast wall empty",
     eventTrail: ["Cast wall standing by"],
     logEntries: [],
+    pendingActionQueue: [],
   },
   {
     id: "bg-photo",
@@ -173,6 +176,7 @@ export const baselineWritersRoomAgents: WritersRoomAgent[] = [
     progressDetail: "Library indexed",
     eventTrail: ["BG library ready"],
     logEntries: [],
+    pendingActionQueue: [],
   },
   {
     id: "scene-writer",
@@ -188,6 +192,7 @@ export const baselineWritersRoomAgents: WritersRoomAgent[] = [
     progressDetail: "Scene queue empty",
     eventTrail: ["Script desk ready"],
     logEntries: [],
+    pendingActionQueue: [],
   },
   {
     id: "acting-dir",
@@ -203,6 +208,7 @@ export const baselineWritersRoomAgents: WritersRoomAgent[] = [
     progressDetail: "Stage empty",
     eventTrail: ["Acting stage ready"],
     logEntries: [],
+    pendingActionQueue: [],
   }
 ];
 
@@ -223,6 +229,7 @@ export function reduceWritersRoomEvents(
     eventTrail: [...agent.eventTrail],
     logEntries: [...agent.logEntries],
     pendingAction: agent.pendingAction ? { ...agent.pendingAction } : undefined,
+    pendingActionQueue: agent.pendingActionQueue.map((a) => ({ ...a })),
   }));
   const feed: WritersRoomFeedItem[] = [];
   let sceneCheckIssues: string[] | undefined = undefined;
@@ -295,7 +302,7 @@ export function reduceWritersRoomEvents(
       agent.progressDetail = "Cast missing";
       agent.lastUpdated = ts;
       agent.eventTrail.push(`Cast missing: ${event.characterName}`);
-      agent.pendingAction = {
+      const castAction: PendingAction = {
         id: `casting-cast-missing-${event.characterName}`,
         agentId: "casting",
         severity: "warning",
@@ -308,6 +315,11 @@ export function reduceWritersRoomEvents(
         kind: "cast-selection",
         characterName: event.characterName,
       };
+      if (!agent.pendingAction) {
+        agent.pendingAction = castAction;
+      } else {
+        agent.pendingActionQueue.push(castAction);
+      }
       feed.push({ id: `cast-missing-${ts}`, agentId: "casting", roomId: "agent-studio", message: `Casting: No cast found for ${event.characterName} — input needed.`, timestamp: ts });
       return;
     }
@@ -320,7 +332,7 @@ export function reduceWritersRoomEvents(
       agent.progressDetail = "BG missing";
       agent.lastUpdated = ts;
       agent.eventTrail.push(`BG missing: ${event.sceneName}`);
-      agent.pendingAction = {
+      const bgAction: PendingAction = {
         id: `bg-photo-bg-missing-${event.sceneName}`,
         agentId: "bg-photo",
         severity: "warning",
@@ -333,6 +345,11 @@ export function reduceWritersRoomEvents(
         kind: "background-selection",
         sceneName: event.sceneName,
       };
+      if (!agent.pendingAction) {
+        agent.pendingAction = bgAction;
+      } else {
+        agent.pendingActionQueue.push(bgAction);
+      }
       feed.push({ id: `bg-missing-${ts}`, agentId: "bg-photo", roomId: "agent-studio", message: `BG Photographer: No background for ${event.sceneName} — input needed.`, timestamp: ts });
       return;
     }
@@ -345,7 +362,7 @@ export function reduceWritersRoomEvents(
       agent.progressDetail = "Variant missing";
       agent.lastUpdated = ts;
       agent.eventTrail.push(`Variant missing: ${event.characterName} (${event.requiredEmotion})`);
-      agent.pendingAction = {
+      const variantAction: PendingAction = {
         id: `acting-variant-${event.characterName}-${event.requiredEmotion}`,
         agentId: "acting-dir",
         severity: "warning",
@@ -359,6 +376,11 @@ export function reduceWritersRoomEvents(
         requiredEmotion: event.requiredEmotion,
         castId: event.castId,
       };
+      if (!agent.pendingAction) {
+        agent.pendingAction = variantAction;
+      } else {
+        agent.pendingActionQueue.push(variantAction);
+      }
       feed.push({ id: `variant-${ts}`, agentId: "acting-dir", roomId: "agent-studio", message: `Acting Director: ${event.characterName} needs "${event.requiredEmotion}" variant.`, timestamp: ts });
       return;
     }
@@ -424,7 +446,13 @@ export function reduceWritersRoomEvents(
         : `Continuing after "${event.resolution}".`;
       agent.attentionLevel = "none";
       agent.lastUpdated = ts;
-      agent.pendingAction = undefined;
+      // Pop the next queued action, if any. If the queue is empty this sets undefined.
+      agent.pendingAction = agent.pendingActionQueue.shift();
+      if (agent.pendingAction) {
+        // There are still pending issues — keep needs-attention state
+        agent.state = "needs-attention";
+        agent.message = `Still needs attention: ${agent.pendingAction.title}`;
+      }
       agent.progressDetail = isGenerating ? "Generation in progress" : "Resuming workflow";
       agent.eventTrail.push(`Resolved: ${event.resolution}`);
       feed.push({

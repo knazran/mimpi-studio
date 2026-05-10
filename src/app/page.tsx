@@ -34,8 +34,9 @@ export default function LandingPage() {
         body: JSON.stringify({ prose }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const { sceneId } = (await res.json()) as { sceneId: string };
+      const { sceneId, runId } = (await res.json()) as { sceneId: string; runId: string };
       sessionStorage.setItem("mimpi-scene-id", sceneId);
+      sessionStorage.setItem("mimpi-run-id", runId);
       sessionStorage.setItem("mimpi-prose", prose);
       router.push("/writers-room");
     } catch (err) {

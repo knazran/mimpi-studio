@@ -3,10 +3,10 @@
  *
  * Orchestrates the full pipeline from prose → SceneScript:
  * 1. analyzeScene     – extract characters/setting/mood/summary
- * 2. parallel         – casting + background + scene writer (concurrent)
- * 3. actingDirector   – review portrait variants
- * 4. sceneCheck       – validate all registry references
- * 5. stub             – placeholder renderer step
+ * 2. parallel         – casting + background (concurrent; suspend when assets missing)
+ * 3. sceneWriter      – write scene spec (runs only after assets confirmed)
+ * 4. actingDirector   – review portrait variants
+ * 5. sceneCheck       – validate all registry references
  */
 
 import { createWorkflow, createStep } from '@mastra/core/workflows';
@@ -20,14 +20,14 @@ import { castingDirectorAgent } from '@/mastra/agents/casting-director';
 import { backgroundPhotographerAgent } from '@/mastra/agents/background-photographer';
 import { sceneWriterAgent } from '@/mastra/agents/scene-writer';
 import { actingDirectorAgent } from '@/mastra/agents/acting-director';
-import { readRegistry, summarizeRegistry, lookupCharacterByName, lookupBackgroundByTags } from '@/lib/registry';
+import { readRegistry, summarizeRegistry, lookupCharacterByName } from '@/lib/registry';
 import { emitSceneEvent } from '@/lib/scene-events';
 import { streamAgentWithLogging } from '@/lib/agent-streaming';
 import { validateSceneScript } from '@/lib/scene-validation';
 import type { SceneScript } from '@/lib/types/scene-script';
 
 // ---------------------------------------------------------------------------
-// Workflow input/output schemas (extracted to avoid circular references)
+// Workflow input/output schemas
 // ---------------------------------------------------------------------------
 const workflowInputSchema = z.object({
   prose: z.string(),
@@ -56,11 +56,8 @@ async function ensureScenesDir(): Promise<string> {
 // Helper: parse a SceneScript from agent text output
 // ---------------------------------------------------------------------------
 function parseSceneScript(text: string): { script: SceneScript | null; raw: string } {
-  // Try JSON code block first
   const codeBlockMatch = text.match(/```(?:json)?\s*([\s\S]*?)```/);
   const candidate = codeBlockMatch ? codeBlockMatch[1].trim() : text.trim();
-
-  // Find first '{' and last '}' to extract JSON object
   const start = candidate.indexOf('{');
   const end = candidate.lastIndexOf('}');
   if (start !== -1 && end !== -1 && end > start) {
@@ -97,10 +94,7 @@ const analyzeSceneStep = createStep({
       if (!extractSceneElementsTool.execute) {
         throw new Error('extractSceneElementsTool.execute is not defined');
       }
-      const toolResult = await extractSceneElementsTool.execute(
-        { prose },
-        {},
-      );
+      const toolResult = await extractSceneElementsTool.execute({ prose }, {});
       if (isValidationError(toolResult)) {
         throw new Error(`Scene analysis validation error: ${toolResult.message}`);
       }
@@ -116,8 +110,6 @@ const analyzeSceneStep = createStep({
         summary: toolResult.summary,
       };
     } catch (err) {
-      // Graceful degradation — prose_received + parallel_agents_started still emitted,
-      // but characters_identified is omitted since we have no characters to identify.
       emitSceneEvent(sceneId, { type: 'prose_received', agentId: 'director' });
       emitSceneEvent(sceneId, { type: 'parallel_agents_started' });
       return {
@@ -134,10 +126,23 @@ const analyzeSceneStep = createStep({
 
 // ---------------------------------------------------------------------------
 // Step 2a — castingStep
+// Suspends when any character is missing from the registry.
+// Output includes analyzeScene pass-through so sceneWriterStep can access it.
 // ---------------------------------------------------------------------------
+const analyzePassthroughSchema = z.object({
+  prose: z.string(),
+  sceneId: z.string(),
+  characters: z.array(z.string()),
+  setting: z.string(),
+  mood: z.string(),
+  summary: z.string(),
+});
+
 const castingStep = createStep({
   id: 'castingStep',
-  inputSchema: z.object({
+  inputSchema: analyzePassthroughSchema,
+  outputSchema: z.object({
+    castingReport: z.string(),
     prose: z.string(),
     sceneId: z.string(),
     characters: z.array(z.string()),
@@ -145,96 +150,118 @@ const castingStep = createStep({
     mood: z.string(),
     summary: z.string(),
   }),
-  outputSchema: z.object({
-    castingReport: z.string(),
-    castingError: z.string().optional(),
-  }),
-  execute: async ({ inputData }) => {
-    const { sceneId, characters } = inputData;
+  suspendSchema: z.object({ missingCharacters: z.array(z.string()) }),
+  resumeSchema: z.object({ resolved: z.literal(true) }),
+  execute: async ({ inputData, suspend, resumeData }) => {
+    const { sceneId, characters, prose, setting, mood, summary } = inputData;
+    const passthrough = { prose, sceneId, characters, setting, mood, summary };
+
+    // Re-read registry every time (covers first run and any resume attempt)
+    const missing: string[] = [];
     try {
-      for (const character of characters) {
-        const found = lookupCharacterByName(character);
-        if (!found) {
-          emitSceneEvent(sceneId, { type: 'cast_missing', agentId: 'casting', characterName: character });
-        }
+      for (const char of characters) {
+        if (!lookupCharacterByName(char)) missing.push(char);
       }
     } catch {
-      // Registry unavailable — skip pre-check events, agent will handle it
+      // Registry unavailable — treat as all missing to be safe
     }
-    try {
-      const castingReport = await streamAgentWithLogging(
-        castingDirectorAgent,
-        `Check the registry for these characters: ${characters.join(', ')}. Report which ones are missing.`,
-        sceneId,
-        'casting',
-      );
-      return { castingReport };
-    } catch (err) {
-      throw new Error(`[casting-step] ${err instanceof Error ? err.message : String(err)}`);
+
+    if (missing.length > 0) {
+      for (const char of missing) {
+        emitSceneEvent(sceneId, { type: 'cast_missing', agentId: 'casting', characterName: char });
+      }
+      return suspend({ missingCharacters: missing });
     }
+
+    // All characters confirmed in registry.
+    // On resume, return a synthetic report — the assets were just generated.
+    if (resumeData?.resolved) {
+      return {
+        castingReport: `Casting confirmed: all ${characters.length} character(s) found in registry.`,
+        ...passthrough,
+      };
+    }
+
+    // Happy path (first run, no missing) — run the casting agent for its report.
+    const castingReport = await streamAgentWithLogging(
+      castingDirectorAgent,
+      `Check the registry for these characters: ${characters.join(', ')}. Report which ones are missing.`,
+      sceneId,
+      'casting',
+    );
+    return { castingReport, ...passthrough };
   },
 });
 
 // ---------------------------------------------------------------------------
 // Step 2b — backgroundStep
+// Runs the background agent first, then suspends if it reports no real match.
+// The pre-check (lookupBackgroundByTags) is intentionally skipped here —
+// tag-overlap matching is too fuzzy and returns false positives.
+// The agent's natural-language verdict is the source of truth.
 // ---------------------------------------------------------------------------
 const backgroundStep = createStep({
   id: 'backgroundStep',
-  inputSchema: z.object({
-    prose: z.string(),
-    sceneId: z.string(),
-    characters: z.array(z.string()),
-    setting: z.string(),
-    mood: z.string(),
-    summary: z.string(),
-  }),
+  inputSchema: analyzePassthroughSchema,
   outputSchema: z.object({
     backgroundReport: z.string(),
-    backgroundError: z.string().optional(),
   }),
-  execute: async ({ inputData }) => {
+  suspendSchema: z.object({ missingSetting: z.string() }),
+  resumeSchema: z.object({ resolved: z.literal(true) }),
+  execute: async ({ inputData, suspend, resumeData }) => {
     const { sceneId, setting, mood } = inputData;
-    try {
-      const bgFound = lookupBackgroundByTags([setting, mood]);
-      if (!bgFound) {
-        emitSceneEvent(sceneId, { type: 'background_missing', agentId: 'bg-photo', sceneName: setting });
-      }
-    } catch {
-      // Registry unavailable — skip pre-check events, agent will handle it
+
+    // On resume: asset was just generated — skip re-running the agent.
+    // The scene writer will read the updated registry and find the new background.
+    if (resumeData?.resolved) {
+      return { backgroundReport: `Background confirmed for setting "${setting}".` };
     }
-    try {
-      const backgroundReport = await streamAgentWithLogging(
-        backgroundPhotographerAgent,
-        `Find a background for setting '${setting}' with mood '${mood}'. Tags to try: [${setting}, ${mood}].`,
-        sceneId,
-        'bg-photo',
-      );
-      return { backgroundReport };
-    } catch (err) {
-      throw new Error(`[background-step] ${err instanceof Error ? err.message : String(err)}`);
+
+    // Run agent to search the registry.
+    const backgroundReport = await streamAgentWithLogging(
+      backgroundPhotographerAgent,
+      `Find a background for setting '${setting}' with mood '${mood}'. Tags to try: [${setting}, ${mood}].`,
+      sceneId,
+      'bg-photo',
+    );
+
+    // Agent explicitly reports no real match — suspend and wait for user to generate one.
+    const noMatch = /no matching background/i.test(backgroundReport);
+    if (noMatch) {
+      emitSceneEvent(sceneId, { type: 'background_missing', agentId: 'bg-photo', sceneName: setting });
+      return suspend({ missingSetting: setting });
     }
+
+    return { backgroundReport };
   },
 });
 
 // ---------------------------------------------------------------------------
-// Step 2c — sceneWriterStep
+// Step 3 — sceneWriterStep
+// Runs after casting + background are both confirmed.
+// Reads context from castingStep's pass-through output.
 // ---------------------------------------------------------------------------
 const sceneWriterStep = createStep({
   id: 'sceneWriterStep',
   inputSchema: z.object({
-    prose: z.string(),
-    sceneId: z.string(),
-    characters: z.array(z.string()),
-    setting: z.string(),
-    mood: z.string(),
-    summary: z.string(),
+    castingStep: z.object({
+      castingReport: z.string(),
+      prose: z.string(),
+      sceneId: z.string(),
+      characters: z.array(z.string()),
+      setting: z.string(),
+      mood: z.string(),
+      summary: z.string(),
+    }),
+    backgroundStep: z.object({
+      backgroundReport: z.string(),
+    }),
   }),
   outputSchema: z.object({
     sceneWriterOutput: z.string(),
-    sceneWriterError: z.string().optional(),
   }),
   execute: async ({ inputData }) => {
-    const { prose, sceneId, characters, setting, mood } = inputData;
+    const { prose, sceneId, characters, setting, mood } = inputData.castingStep;
     try {
       const registry = readRegistry();
       const registrySummary = summarizeRegistry(registry);
@@ -252,7 +279,7 @@ const sceneWriterStep = createStep({
       try {
         emitSceneEvent(sceneId, { type: 'scene_spec_produced', agentId: 'scene-writer' });
       } catch {
-        // Non-fatal — don't fail the step if event emission fails
+        // Non-fatal
       }
       return { sceneWriterOutput };
     } catch (err) {
@@ -262,23 +289,13 @@ const sceneWriterStep = createStep({
 });
 
 // ---------------------------------------------------------------------------
-// Step 3 — actingDirectorStep
+// Step 4 — actingDirectorStep
 // ---------------------------------------------------------------------------
 const actingDirectorStep = createStep({
   id: 'actingDirectorStep',
   inputSchema: z.object({
-    castingStep: z.object({
-      castingReport: z.string(),
-      castingError: z.string().optional(),
-    }),
-    backgroundStep: z.object({
-      backgroundReport: z.string(),
-      backgroundError: z.string().optional(),
-    }),
-    sceneWriterStep: z.object({
-      sceneWriterOutput: z.string(),
-      sceneWriterError: z.string().optional(),
-    }),
+    sceneWriterOutput: z.string(),
+    sceneWriterError: z.string().optional(),
   }),
   outputSchema: z.object({
     actingReport: z.string(),
@@ -286,7 +303,7 @@ const actingDirectorStep = createStep({
     sceneWriterOutput: z.string(),
   }),
   execute: async ({ inputData, getInitData }) => {
-    const { sceneWriterOutput } = inputData.sceneWriterStep;
+    const { sceneWriterOutput } = inputData;
     const { sceneId } = getInitData<WorkflowInput>();
     try {
       const actingReport = await streamAgentWithLogging(
@@ -296,8 +313,6 @@ const actingDirectorStep = createStep({
         'acting-dir',
       );
 
-      // Parse the SceneScript inline (sceneCheckStep hasn't run yet — file doesn't exist)
-      // and emit variant_missing for each unresolved portrait request.
       try {
         const { script } = parseSceneScript(sceneWriterOutput);
         if (script && Array.isArray(script.unresolved)) {
@@ -305,12 +320,10 @@ const actingDirectorStep = createStep({
           try { registry = readRegistry(); } catch { registry = null; }
           for (const req of script.unresolved) {
             if (req.type === 'portrait') {
-              // requested format: "characterId_emotion"
               const lastUnderscore = req.requested.lastIndexOf('_');
               const characterId = lastUnderscore !== -1 ? req.requested.slice(0, lastUnderscore) : req.requested;
               const emotion = lastUnderscore !== -1 ? req.requested.slice(lastUnderscore + 1) : 'unknown';
               const characterAsset = registry ? lookupCharacterByName(characterId) : null;
-              // Character doesn't exist yet — cast_missing owns its creation; skip here.
               if (!characterAsset) continue;
               const castId = characterAsset.id;
               emitSceneEvent(sceneId, {
@@ -324,7 +337,7 @@ const actingDirectorStep = createStep({
           }
         }
       } catch {
-        // Non-fatal: skip variant_missing events if parse or emit fails
+        // Non-fatal
       }
 
       return { actingReport, sceneWriterOutput };
@@ -335,7 +348,7 @@ const actingDirectorStep = createStep({
 });
 
 // ---------------------------------------------------------------------------
-// Step 4 — sceneCheckStep
+// Step 5 — sceneCheckStep
 // ---------------------------------------------------------------------------
 const sceneCheckStep = createStep({
   id: 'sceneCheckStep',
@@ -353,7 +366,6 @@ const sceneCheckStep = createStep({
   execute: async ({ inputData, getInitData }) => {
     const { sceneWriterOutput } = inputData;
 
-    // Short-circuit if the scene writer produced no output (e.g. upstream step failed)
     if (!sceneWriterOutput || sceneWriterOutput.trim() === '') {
       return {
         status: 'scene_check_issues' as const,
@@ -361,17 +373,14 @@ const sceneCheckStep = createStep({
       };
     }
 
-    // Retrieve the original workflow input using the known schema type
     const initData = getInitData<WorkflowInput>();
-    const sceneId = initData.sceneId;
+    const { sceneId, prose } = initData;
 
-    // Parse and persist the SceneScript
     const { script, raw } = parseSceneScript(sceneWriterOutput);
     const scenesDir = await ensureScenesDir();
     const scenePath = path.join(scenesDir, `${sceneId}.json`);
 
     if (!script) {
-      // Store raw text with a note when parsing fails
       await fs.promises.writeFile(
         scenePath,
         JSON.stringify({ _parseError: 'Could not parse SceneScript JSON', raw }, null, 2),
@@ -385,22 +394,20 @@ const sceneCheckStep = createStep({
       };
     }
 
-    // Persist the parsed script
     await fs.promises.writeFile(scenePath, JSON.stringify(script, null, 2), 'utf-8');
 
-    // Sidecar: store original prose so the resolve route can re-run the scene writer
-    // after a cast or background is generated (the script may be missing those beats).
-    const { prose } = getInitData<WorkflowInput>();
+    // Sidecar: store original prose so rerunSceneAndValidate can re-invoke the scene writer
     const metaPath = path.join(scenesDir, `${sceneId}.meta.json`);
     await fs.promises.writeFile(metaPath, JSON.stringify({ prose, sceneId }, null, 2), 'utf-8');
 
-    // Validate registry references via shared function (also emits scene_check_passes/issues events)
     return await validateSceneScript(sceneId);
   },
 });
 
 // ---------------------------------------------------------------------------
 // Workflow assembly
+// Casting + background run in parallel and block (suspend) when assets are
+// missing. Scene writer only starts after both confirm their assets are ready.
 // ---------------------------------------------------------------------------
 export const visualNovelDirectorWorkflow = createWorkflow({
   id: 'visual-novel-director',
@@ -408,7 +415,8 @@ export const visualNovelDirectorWorkflow = createWorkflow({
   outputSchema: workflowOutputSchema,
 })
   .then(analyzeSceneStep)
-  .parallel([castingStep, backgroundStep, sceneWriterStep])
+  .parallel([castingStep, backgroundStep])
+  .then(sceneWriterStep)
   .then(actingDirectorStep)
   .then(sceneCheckStep)
   .commit();

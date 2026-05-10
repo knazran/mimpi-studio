@@ -118,6 +118,7 @@ export function WritersRoomInterface() {
     const action = agent.pendingAction;
     if (!action) return;
     const sceneId = sessionStorage.getItem("mimpi-scene-id") ?? undefined;
+    const runId = sessionStorage.getItem("mimpi-run-id") ?? undefined;
 
     setEvents((current) => [
       ...current,
@@ -133,6 +134,7 @@ export function WritersRoomInterface() {
         message: action.title,
         resolution,
         sceneId,
+        runId,
         kind: action.kind,
         castId: action.castId,
         characterName: action.characterName,

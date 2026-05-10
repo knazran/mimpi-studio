@@ -6,6 +6,7 @@ import type { Agent } from '@mastra/core/agent';
 import { emitSceneEvent } from '@/lib/scene-events';
 import { streamAgentWithLogging, type GenerationResult } from '@/lib/agent-streaming';
 import { validateSceneScript, rerunSceneAndValidate } from '@/lib/scene-validation';
+import { getWorkflowRun } from '@/lib/workflow-run-registry';
 
 const agentMap: Record<string, Agent> = {
   casting: castingDirectorAgent,
@@ -35,6 +36,7 @@ export async function POST(
       message: string;
       resolution: string;
       sceneId?: string;
+      runId?: string;
       kind?: string;
       castId?: string;
       characterName?: string;
@@ -42,7 +44,7 @@ export async function POST(
       sceneName?: string;
     };
 
-    const { message, resolution, sceneId, kind, castId, characterName, requiredEmotion, sceneName } = body;
+    const { message, resolution, sceneId, runId, kind, castId, characterName, requiredEmotion, sceneName } = body;
 
     if (!message || typeof message !== 'string') {
       return NextResponse.json({ error: 'message is required' }, { status: 400 });
@@ -110,20 +112,29 @@ Call generate-background with description="${description}" and appropriate tags 
       });
     }
 
-    if (sceneId) {
+    // Resume the suspended workflow step if the run is still in-flight.
+    // For cast/bg selections the scene writer hasn't run yet (workflow was suspended),
+    // so resume lets the workflow continue from the blocked step.
+    // Fallback: if the run is gone (server restart, already completed) use the
+    // re-run approach so the scene script is always up-to-date.
+    if (sceneId && runId && (kind === 'cast-selection' || kind === 'background-selection')) {
+      const run = getWorkflowRun(runId);
+      if (run) {
+        const stepId = kind === 'cast-selection' ? 'castingStep' : 'backgroundStep';
+        run.resume({ step: stepId, resumeData: { resolved: true as const } }).catch((err: unknown) => {
+          console.error(`[resolve] resume ${stepId} failed:`, err instanceof Error ? err.message : String(err));
+        });
+      } else if (sceneId) {
+        // Fallback: workflow already completed — rerun scene writer and validate
+        rerunSceneAndValidate(sceneId, agentId).catch((err: unknown) => {
+          console.error('[resolve] rerunSceneAndValidate failed:', err instanceof Error ? err.message : String(err));
+        });
+      }
+    } else if (sceneId) {
       try {
-        // cast-selection and background-selection may add assets that were omitted from the
-        // original scene script (the scene writer ran before those assets existed). Re-run
-        // the scene writer so the script is rewritten with the complete registry, then validate.
-        // variant-generation only adds a portrait to an existing character, so a straight
-        // validate is sufficient there.
-        if (kind === 'cast-selection' || kind === 'background-selection') {
-          await rerunSceneAndValidate(sceneId, agentId);
-        } else {
-          await validateSceneScript(sceneId);
-        }
+        await validateSceneScript(sceneId);
       } catch {
-        // scene file or sidecar may not exist yet — safe to skip
+        // scene file may not exist yet — safe to skip
       }
     }
 
