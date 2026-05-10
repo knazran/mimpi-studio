@@ -29,7 +29,7 @@
 .superpowers/
 
 # generated runtime assets
-/public/assets/
+/public/
 /src/mastra/public/
 
 # debug

@@ -431,7 +431,7 @@ export function reduceWritersRoomEvents(
         id: `resolved-${ts}`,
         agentId: agent.id,
         roomId: agent.roomId,
-        message: `${agent.displayName}: generating asset.`,
+        message: isGenerating ? `${agent.displayName}: generating asset.` : `${agent.displayName}: skipped — continuing.`,
         timestamp: ts,
       });
       return;

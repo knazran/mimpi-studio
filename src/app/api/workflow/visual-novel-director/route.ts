@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { mastra } from '@/mastra';
+import { storeWorkflowRun } from '@/lib/workflow-run-registry';
 
 export async function POST(request: NextRequest) {
   try {
@@ -13,6 +14,8 @@ export async function POST(request: NextRequest) {
 
     const run = await mastra.getWorkflow('visualNovelDirectorWorkflow').createRun();
     const runId = run.runId;
+
+    storeWorkflowRun(runId, run);
 
     // fire-and-forget — realtime strategy flushes each span immediately, no explicit flush needed
     run.startAsync({ inputData: { prose, sceneId } }).catch((err: unknown) => {
