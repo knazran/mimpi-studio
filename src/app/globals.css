@@ -392,6 +392,41 @@ div[role="note"] {
   animation: pixel-prop-tap 0.62s steps(2, end) infinite;
 }
 
+.pixel-agent--generating .pixel-agent__body {
+  animation: pixel-generate-body 1.4s steps(2, end) infinite;
+}
+
+.pixel-agent--generating .pixel-agent__arm--right {
+  animation: pixel-work-arm 1.4s steps(2, end) infinite;
+  transform-origin: 4px 4px;
+}
+
+.pixel-agent--generating .pixel-agent__spark--one {
+  animation: pixel-spark 1.1s steps(2, end) infinite;
+  display: block;
+}
+
+@keyframes pixel-generate-body {
+  0%, 100% { transform: translateY(0) translateX(-1px); }
+  50%       { transform: translateY(-4px) translateX(1px); }
+}
+
+/* ── Indeterminate pixel progress bar ── */
+@keyframes pixel-scan {
+  0%   { width: 5%; }
+  20%  { width: 30%; }
+  40%  { width: 52%; }
+  60%  { width: 70%; }
+  80%  { width: 88%; }
+  100% { width: 96%; }
+}
+
+.pixel-progress-bar {
+  animation: pixel-scan 2.8s steps(10, end) infinite alternate;
+  background: #C07010;
+  height: 100%;
+}
+
 .pixel-agent--blocked .pixel-agent__body {
   animation: pixel-blocked 0.18s steps(2, end) infinite;
 }

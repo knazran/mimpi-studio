@@ -100,11 +100,11 @@ test('exit removes character from all occupied slots', () => {
 
 test('portrait swaps src without changing characterId', () => {
   const b0: Beat = { id: 'b0', op: 'enter',   char: 'arif', portrait: 'arif_base',      slot: 'left' };
-  const b1: Beat = { id: 'b1', op: 'portrait', char: 'arif', portrait: 'arif_concerned' };
+  const b1: Beat = { id: 'b1', op: 'portrait', char: 'arif', portrait: 'arif_sad' };
   const s1 = advance(initialState, beats(b0, b1)); // applies b0
   const s2 = advance(s1,           beats(b0, b1)); // applies b1
   assert.is(s2.slots.left!.characterId, 'arif');
-  assert.is(s2.slots.left!.src, '/assets/cast/arif/variants/arif_concerned.png');
+  assert.is(s2.slots.left!.src, '/assets/cast/arif/variants/arif_sad.png');
 });
 
 test('say with character speaker sets named textBox and gates', () => {
