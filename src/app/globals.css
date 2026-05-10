@@ -488,6 +488,64 @@ div[role="note"] {
   }
 }
 
+/* ── Room prop animations (opacity + transform only — GPU composited) ── */
+@keyframes prop-flicker {
+  0%,
+  48%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.65;
+  }
+  96% {
+    opacity: 0.8;
+  }
+}
+
+@keyframes prop-sway {
+  0%,
+  100% {
+    transform: rotate(-3deg);
+  }
+  50% {
+    transform: rotate(3deg);
+  }
+}
+
+.prop-flicker {
+  animation: prop-flicker 3.1s steps(2, end) infinite;
+}
+
+.prop-sway {
+  animation: prop-sway 4s steps(3, end) infinite;
+  transform-origin: bottom center;
+}
+
+/* ── Pixel-art scrollbar ── */
+.pixel-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--gba-border) transparent;
+}
+
+.pixel-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.pixel-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.pixel-scroll::-webkit-scrollbar-thumb {
+  background: var(--gba-border);
+  border: none;
+  image-rendering: pixelated;
+}
+
+.pixel-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--gba-gold);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -497,4 +555,48 @@ div[role="note"] {
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* ── Visual Novel renderer keyframes ── */
+
+@keyframes portraitEnter {
+  from { opacity: 0; transform: translateY(12px) scale(0.98); }
+  to   { opacity: 1; transform: translateY(0)     scale(1);   }
+}
+
+/* Applied to the engine root — displaces entire scene including bg + characters */
+.vn-effect-shake {
+  animation: vn-shake var(--vn-effect-duration, 400ms) ease-out both;
+}
+
+@keyframes vn-shake {
+  0%   { transform: translate(0,    0);   }
+  15%  { transform: translate(-6px,  3px); }
+  30%  { transform: translate( 5px, -4px); }
+  45%  { transform: translate(-4px,  5px); }
+  60%  { transform: translate( 6px, -2px); }
+  75%  { transform: translate(-3px,  4px); }
+  100% { transform: translate(0,    0);   }
+}
+
+@keyframes vn-flash {
+  0%   { opacity: 0; }
+  30%  { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes vn-fade-out-overlay {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@keyframes vn-fade-in-overlay {
+  from { opacity: 1; }
+  to   { opacity: 0; }
+}
+
+@keyframes vn-vignette {
+  0%   { box-shadow: inset 0 0 0px   0px  rgba(0,0,0,0); }
+  40%  { box-shadow: inset 0 0 80px 20px  rgba(0,0,0,0.85); }
+  100% { box-shadow: inset 0 0 0px   0px  rgba(0,0,0,0); }
 }
