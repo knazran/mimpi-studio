@@ -1,55 +1,29 @@
-# CopilotKit <> Mastra Starter
+# Mimpi Studio
 
-This is a starter template for building AI agents using [Mastra](https://mastra.ai) and [CopilotKit](https://copilotkit.ai). It provides a modern Next.js application with integrated AI capabilities and a beautiful UI.
+Mimpi Studio is a Next.js, CopilotKit, and Mastra prototype for a human-in-the-loop writers room. Agents appear as pixel-art sprites in a top-down room, expose their current workflow state, and open an inspector when the user needs to review or resolve a decision.
 
 ## Prerequisites
 
 - Node.js 18+
-- Any of the following package managers:
-  - npm (default)
-  - [pnpm](https://pnpm.io/installation)
-  - [yarn](https://classic.yarnpkg.com/lang/en/docs/install/)
-  - [bun](https://bun.sh/)
 
 ## Getting Started
 
 1. Add your OpenAI API key
 
 ```bash
-# you can use whatever model Mastra supports
 echo "OPENAI_API_KEY=your-key-here" >> .env
 ```
 
-2. Install dependencies using your preferred package manager:
+2. Install dependencies:
 
 ```bash
-# Using npm (default)
 npm install
-
-# Using pnpm
-pnpm install
-
-# Using yarn
-yarn install
-
-# Using bun
-bun install
 ```
 
 3. Start the development server:
 
 ```bash
-# Using npm (default)
 npm run dev
-
-# Using pnpm
-pnpm dev
-
-# Using yarn
-yarn dev
-
-# Using bun
-bun run dev
 ```
 
 This will start both the UI and agent servers concurrently.
@@ -65,16 +39,13 @@ The following scripts can also be run using your preferred package manager:
 - `build` - Builds the application for production
 - `start` - Starts the production server
 
-## Documentation
+## Project Shape
 
-- [Mastra Documentation](https://mastra.ai/en/docs) - Learn more about Mastra and its features
-- [CopilotKit Documentation](https://docs.copilotkit.ai) - Explore CopilotKit's capabilities
-- [Next.js Documentation](https://nextjs.org/docs) - Learn about Next.js features and API
-
-## Contributing
-
-Feel free to submit issues and enhancement requests!
+- `src/components/writers-room.tsx` - the room canvas, live feed, inspector, and pixel sprites
+- `src/lib/writers-room.ts` - deterministic workflow-event to agent-state mapping
+- `src/lib/writers-room.test.ts` - reducer coverage for attention and resolution behavior
+- `src/mastra/agents/index.ts` - the CopilotKit/Mastra assistant backing the sidebar
 
 ## License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
+This project is licensed under the MIT License. See `LICENSE` for details.

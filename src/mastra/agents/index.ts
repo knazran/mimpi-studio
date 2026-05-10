@@ -1,31 +1,10 @@
 import { openai } from "@ai-sdk/openai";
 import { Agent } from "@mastra/core/agent";
-import { weatherTool } from "@/mastra/tools";
-import { LibSQLStore } from "@mastra/libsql";
-import { z } from "zod";
-import { Memory } from "@mastra/memory";
 
-export const AgentState = z.object({
-  proverbs: z.array(z.string()).default([]),
-});
-
-export const weatherAgent = new Agent({
-  id: "weather-agent",
-  name: "Weather Agent",
-  tools: { weatherTool },
+export const writersRoomAgent = new Agent({
+  id: "writers-room-agent",
+  name: "Writers Room Agent",
   model: openai("gpt-4o"),
-  instructions: "You are a helpful assistant.",
-  memory: new Memory({
-    storage: new LibSQLStore({
-      id: "weather-agent-memory",
-      url: "file::memory:",
-    }),
-    options: {
-      workingMemory: {
-        enabled: true,
-        schema: AgentState,
-        scope: "thread",
-      },
-    },
-  }),
+  instructions:
+    "You help users understand and resolve a human-in-the-loop writers room workflow. Keep answers focused on agent status, pending decisions, blockers, and next actions.",
 });
