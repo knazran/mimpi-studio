@@ -4,12 +4,12 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 export type TextBoxHandle = { isDone: boolean; skipToEnd: () => void };
 
 const PROSE: React.CSSProperties = {
-  fontFamily: 'var(--font-lora), Georgia, "Times New Roman", serif',
+  fontFamily: 'var(--font-cormorant), "Cormorant Garamond", Georgia, serif',
   color: 'rgba(255, 255, 255, 0.97)',
 };
 
 const SPEAKER: React.CSSProperties = {
-  fontFamily: 'var(--font-lora), Georgia, "Times New Roman", serif',
+  fontFamily: 'var(--font-cormorant), "Cormorant Garamond", Georgia, serif',
   color: '#ffffff',
   fontSize: '1rem',
   fontWeight: 600,
@@ -54,7 +54,7 @@ const TextBox = forwardRef<TextBoxHandle, {
 
   const textStyle: React.CSSProperties = {
     ...PROSE,
-    fontSize: '1.4rem',
+    fontSize: '1.25rem',
     lineHeight: 1.85,
     fontStyle: italic ? 'italic' : 'normal',
   };

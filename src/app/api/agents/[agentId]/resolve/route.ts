@@ -5,6 +5,7 @@ import { actingDirectorAgent } from '@/mastra/agents/acting-director';
 import type { Agent } from '@mastra/core/agent';
 import { emitSceneEvent } from '@/lib/scene-events';
 import { streamAgentWithLogging, type GenerationResult } from '@/lib/agent-streaming';
+import { validateSceneScript, rerunSceneAndValidate } from '@/lib/scene-validation';
 
 const agentMap: Record<string, Agent> = {
   casting: castingDirectorAgent,
@@ -107,6 +108,23 @@ Call generate-background with description="${description}" and appropriate tags 
         filePath: result.filePath,
         message: result.message,
       });
+    }
+
+    if (sceneId) {
+      try {
+        // cast-selection and background-selection may add assets that were omitted from the
+        // original scene script (the scene writer ran before those assets existed). Re-run
+        // the scene writer so the script is rewritten with the complete registry, then validate.
+        // variant-generation only adds a portrait to an existing character, so a straight
+        // validate is sufficient there.
+        if (kind === 'cast-selection' || kind === 'background-selection') {
+          await rerunSceneAndValidate(sceneId, agentId);
+        } else {
+          await validateSceneScript(sceneId);
+        }
+      } catch {
+        // scene file or sidecar may not exist yet — safe to skip
+      }
     }
 
     return NextResponse.json({

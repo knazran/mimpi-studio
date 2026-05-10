@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { CopilotKit } from "@copilotkit/react-core";
-import { Press_Start_2P, VT323, Lora } from "next/font/google";
+import { Press_Start_2P, VT323, Cormorant_Garamond } from "next/font/google";
 import "./globals.css";
 import "@copilotkit/react-ui/styles.css";
 
@@ -18,11 +18,11 @@ const vt323 = VT323({
   display: "swap",
 });
 
-const lora = Lora({
-  weight: ["400", "500", "600"],
+const cormorantGaramond = Cormorant_Garamond({
+  weight: ["300", "400", "500", "600"],
   style: ["normal", "italic"],
   subsets: ["latin"],
-  variable: "--font-lora",
+  variable: "--font-cormorant",
   display: "swap",
 });
 
@@ -37,7 +37,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${pressStart2P.variable} ${vt323.variable} ${lora.variable}`}>
+    <html lang="en" className={`${pressStart2P.variable} ${vt323.variable} ${cormorantGaramond.variable}`}>
       <body>
         <CopilotKit
           runtimeUrl="/api/copilotkit"

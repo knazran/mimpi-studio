@@ -18,7 +18,7 @@
   --font-sans: var(--font-vt323), "Courier New", monospace;
   --font-heading: var(--font-press-start), monospace;
   --font-mono: "SFMono-Regular", Consolas, monospace;
-  --font-prose: var(--font-lora), Georgia, serif;
+  --font-prose: var(--font-cormorant), "Cormorant Garamond", Georgia, serif;
 }
 
 body {

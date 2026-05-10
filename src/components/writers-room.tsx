@@ -146,7 +146,13 @@ export function WritersRoomInterface() {
     selectedAgent.pendingAction?.kind === "cast-selection" ||
     selectedAgent.pendingAction?.kind === "background-selection";
 
+  const hasOpenPendingAction = roomState.agents.some(
+    (a) => a.pendingAction?.resolutionStatus === "open",
+  );
+
   const canPlay =
+    !roomState.sceneCheckIssues?.length &&
+    !hasOpenPendingAction &&
     roomState.agents.find((a) => a.id === "scene-writer")?.state === "done" &&
     (roomState.agents.find((a) => a.id === "director")?.state === "reviewing" ||
       roomState.agents.find((a) => a.id === "director")?.state === "done");
@@ -174,7 +180,7 @@ export function WritersRoomInterface() {
   return (
     <div className="h-screen overflow-hidden bg-[#EDE8C8] font-sans text-[#1C2840]">
       <div className="grid h-full grid-cols-1 gap-3 px-3 py-3 lg:grid-cols-[360px_1fr]">
-        <LiveFeed feed={roomState.feed} canPlay={canPlay} onPlay={playScene} />
+        <LiveFeed feed={roomState.feed} canPlay={canPlay} onPlay={playScene} sceneCheckIssues={roomState.sceneCheckIssues} />
 
         <div className="flex min-h-0 flex-1 flex-col">
           <RoomTabBar
@@ -220,11 +226,18 @@ function LiveFeed({
   feed,
   canPlay = false,
   onPlay,
+  sceneCheckIssues,
 }: {
   feed: WritersRoomFeedItem[];
   canPlay?: boolean;
   onPlay?: () => void;
+  sceneCheckIssues?: string[];
 }) {
+  const hasIssues = (sceneCheckIssues?.length ?? 0) > 0;
+  const playTooltip = hasIssues
+    ? sceneCheckIssues!.map((i) => `• ${i}`).join("\n")
+    : undefined;
+
   return (
     <aside
       className="pixel-panel flex flex-col overflow-hidden p-4 pt-6"
@@ -238,6 +251,24 @@ function LiveFeed({
           Mimpi Studio
         </h1>
       </div>
+
+      {hasIssues && (
+        <div className="mt-4 shrink-0 border-2 border-[#B81828] bg-[#FFD4D9] p-3">
+          <p className="font-heading text-[9px] font-bold uppercase tracking-[0.15em] text-[#B81828]">
+            Scene check failed — {sceneCheckIssues!.length} issue(s)
+          </p>
+          <ul className="mt-2 space-y-1">
+            {sceneCheckIssues!.map((issue, i) => (
+              <li key={i} className="text-[11px] leading-snug text-[#7A0010]">
+                • {issue}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-[10px] text-[#B81828]">
+            Fix the missing assets above to unlock playback.
+          </p>
+        </div>
+      )}
 
       <ol className="pixel-scroll mt-5 min-h-0 flex-1 space-y-3 overflow-y-auto pr-1" aria-live="polite">
         {feed.map((item) => {
@@ -266,6 +297,14 @@ function LiveFeed({
           className="pixel-btn mt-4 w-full bg-[#F0C040] text-[#1C2840]"
         >
           ▶ Play Scene
+        </button>
+      ) : hasIssues ? (
+        <button
+          disabled
+          title={playTooltip}
+          className="pixel-btn mt-4 w-full cursor-not-allowed bg-[#FFD4D9] text-[#B81828] opacity-70"
+        >
+          ▶ Play Scene (blocked)
         </button>
       ) : (
         <p className="gba-blink mt-3 text-[20px] text-[#1C3A2A]" aria-hidden="true" />

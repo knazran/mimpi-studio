@@ -1,0 +1,45 @@
+{
+  "version": "1.0",
+  "sceneId": "unknown",
+  "registryId": "mimpi-studio",
+  "registryVersion": "1.0",
+  "metadata": {
+    "title": "Bus to Kuala Selangor",
+    "directorNotes": [
+      "Quiet, restrained pacing with emphasis on the long-standing familiarity between the two characters.",
+      "Keep the bus departure and the gray morning atmosphere as a subdued emotional frame for the conversation."
+    ]
+  },
+  "beats": [
+    {
+      "id": "b1",
+      "op": "scene",
+      "bg": "cafe_interior",
+      "variant": null,
+      "transition": null
+    }
+  ],
+  "unresolved": [
+    {
+      "beatId": "b1",
+      "type": "background",
+      "requested": "bus_station_morning",
+      "fallback": "bus_station_morning",
+      "reason": "No matching background asset exists in the registry."
+    },
+    {
+      "beatId": "b2",
+      "type": "character",
+      "requested": "Mei",
+      "fallback": "Mei",
+      "reason": "No matching character asset exists in the registry."
+    },
+    {
+      "beatId": "b3",
+      "type": "character",
+      "requested": "Hafiz",
+      "fallback": "Hafiz",
+      "reason": "No matching character asset exists in the registry."
+    }
+  ]
+}

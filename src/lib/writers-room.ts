@@ -96,6 +96,7 @@ export type WritersRoomFeedItem = {
 export type WritersRoomState = {
   agents: WritersRoomAgent[];
   feed: WritersRoomFeedItem[];
+  sceneCheckIssues?: string[];
 };
 
 export type WritersRoomEvent =
@@ -113,6 +114,7 @@ export type WritersRoomEvent =
     }
   | { type: "scene_spec_produced"; agentId: "scene-writer" }
   | { type: "scene_check_passes"; agentId: "director" }
+  | { type: "scene_check_issues"; agentId: "director"; issues: string[] }
   | { type: "render_complete"; agentId: "renderer" }
   | {
       type: "user_action_resolved";
@@ -223,6 +225,7 @@ export function reduceWritersRoomEvents(
     pendingAction: agent.pendingAction ? { ...agent.pendingAction } : undefined,
   }));
   const feed: WritersRoomFeedItem[] = [];
+  let sceneCheckIssues: string[] | undefined = undefined;
 
   let offset = 0;
 
@@ -379,7 +382,21 @@ export function reduceWritersRoomEvents(
       agent.progressDetail = "Final review";
       agent.lastUpdated = ts;
       agent.eventTrail.push("Scene check passed");
+      sceneCheckIssues = undefined;
       feed.push({ id: `check-${ts}`, agentId: "director", roomId: "agent-studio", message: "Director: Scene check passed — final review.", timestamp: ts });
+      return;
+    }
+
+    if (event.type === "scene_check_issues") {
+      const agent = agents.find((a) => a.id === "director")!;
+      agent.state = "blocked";
+      agent.message = `Scene check failed — ${event.issues.length} issue(s) found.`;
+      agent.attentionLevel = "critical";
+      agent.progressDetail = "Registry references broken";
+      agent.lastUpdated = ts;
+      agent.eventTrail.push(`Scene check failed: ${event.issues.length} issue(s)`);
+      sceneCheckIssues = event.issues;
+      feed.push({ id: `check-fail-${ts}`, agentId: "director", roomId: "agent-studio", message: `Director: Scene check failed — ${event.issues.length} registry issue(s) found.`, timestamp: ts });
       return;
     }
 
@@ -491,5 +508,5 @@ export function reduceWritersRoomEvents(
     }
   });
 
-  return { agents, feed };
+  return { agents, feed, sceneCheckIssues };
 }

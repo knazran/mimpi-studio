@@ -105,7 +105,7 @@ export default function PlayPage() {
             href="/writers-room"
             className="vn-btn text-center"
           >
-            Back to Director
+            Back to Writers Room
           </a>
         </div>
       </div>

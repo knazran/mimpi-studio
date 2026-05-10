@@ -23,7 +23,8 @@ import { actingDirectorAgent } from '@/mastra/agents/acting-director';
 import { readRegistry, summarizeRegistry, lookupCharacterByName, lookupBackgroundByTags } from '@/lib/registry';
 import { emitSceneEvent } from '@/lib/scene-events';
 import { streamAgentWithLogging } from '@/lib/agent-streaming';
-import type { SceneScript, Beat } from '@/lib/types/scene-script';
+import { validateSceneScript } from '@/lib/scene-validation';
+import type { SceneScript } from '@/lib/types/scene-script';
 
 // ---------------------------------------------------------------------------
 // Workflow input/output schemas (extracted to avoid circular references)
@@ -309,7 +310,9 @@ const actingDirectorStep = createStep({
               const characterId = lastUnderscore !== -1 ? req.requested.slice(0, lastUnderscore) : req.requested;
               const emotion = lastUnderscore !== -1 ? req.requested.slice(lastUnderscore + 1) : 'unknown';
               const characterAsset = registry ? lookupCharacterByName(characterId) : null;
-              const castId = characterAsset ? characterAsset.id : characterId;
+              // Character doesn't exist yet — cast_missing owns its creation; skip here.
+              if (!characterAsset) continue;
+              const castId = characterAsset.id;
               emitSceneEvent(sceneId, {
                 type: 'variant_missing',
                 agentId: 'acting-dir',
@@ -385,73 +388,14 @@ const sceneCheckStep = createStep({
     // Persist the parsed script
     await fs.promises.writeFile(scenePath, JSON.stringify(script, null, 2), 'utf-8');
 
-    // Validate registry references
-    let registry;
-    try {
-      registry = readRegistry();
-    } catch (err) {
-      return {
-        status: 'scene_check_issues' as const,
-        issues: [`Registry read error: ${String(err)}`],
-        sceneScriptPath: scenePath,
-      };
-    }
+    // Sidecar: store original prose so the resolve route can re-run the scene writer
+    // after a cast or background is generated (the script may be missing those beats).
+    const { prose } = getInitData<WorkflowInput>();
+    const metaPath = path.join(scenesDir, `${sceneId}.meta.json`);
+    await fs.promises.writeFile(metaPath, JSON.stringify({ prose, sceneId }, null, 2), 'utf-8');
 
-    if (!Array.isArray(script.beats)) {
-      return {
-        status: 'scene_check_issues' as const,
-        issues: ['SceneScript missing beats array — agent produced wrong schema'],
-        sceneScriptPath: scenePath,
-        parseError: 'beats is not an array',
-      };
-    }
-
-    const issues: string[] = [];
-
-    for (const beat of script.beats as Beat[]) {
-      if ('bg' in beat) {
-        const bgId = beat.bg;
-        if (!registry.backgrounds[bgId]) {
-          issues.push(`Beat ${beat.id}: background '${bgId}' not found in registry`);
-        }
-      }
-      if ('char' in beat) {
-        const charId = beat.char;
-        if (!registry.characters[charId]) {
-          issues.push(`Beat ${beat.id}: character '${charId}' not found in registry`);
-        }
-      }
-      if ('portrait' in beat && 'char' in beat) {
-        const charId = (beat as { char: string }).char;
-        const portraitId = (beat as { portrait: string }).portrait;
-        const character = registry.characters[charId];
-        if (character && !character.portraits[portraitId]) {
-          issues.push(
-            `Beat ${beat.id}: portrait '${portraitId}' for character '${charId}' not found in registry`,
-          );
-        }
-      }
-      if (beat.op === 'say' && beat.speaker !== null && !registry.characters[beat.speaker]) {
-        issues.push(`Beat ${beat.id}: speaker "${beat.speaker}" not found in registry`);
-      }
-    }
-
-    if (issues.length === 0) {
-      emitSceneEvent(sceneId, { type: 'scene_check_passes', agentId: 'director' });
-      emitSceneEvent(sceneId, { type: 'render_complete', agentId: 'renderer' });
-      return {
-        status: 'scene_check_passes' as const,
-        issues: [],
-        sceneScriptPath: scenePath,
-      };
-    }
-
-    emitSceneEvent(sceneId, { type: 'render_complete', agentId: 'renderer' });
-    return {
-      status: 'scene_check_issues' as const,
-      issues,
-      sceneScriptPath: scenePath,
-    };
+    // Validate registry references via shared function (also emits scene_check_passes/issues events)
+    return await validateSceneScript(sceneId);
   },
 });
 
