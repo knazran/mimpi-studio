@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
-import { CopilotKit } from "@copilotkit/react-core";
 import { Press_Start_2P, VT323, Cormorant_Garamond } from "next/font/google";
 import "./globals.css";
-import "@copilotkit/react-ui/styles.css";
 
 const pressStart2P = Press_Start_2P({
   weight: "400",
@@ -39,13 +37,7 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${pressStart2P.variable} ${vt323.variable} ${cormorantGaramond.variable}`}>
       <body>
-        <CopilotKit
-          runtimeUrl="/api/copilotkit"
-          agent="writersRoomAgent"
-          showDevConsole={false}
-        >
-          {children}
-        </CopilotKit>
+        {children}
       </body>
     </html>
   );

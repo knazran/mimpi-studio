@@ -1,7 +1,7 @@
 import { openai } from "@ai-sdk/openai";
 import { Agent } from "@mastra/core/agent";
 import { lookupBackgroundTool, getRegistryTool } from "@/mastra/tools/registry-tools";
-import { generateBackgroundTool } from "@/mastra/tools/asset-generation";
+import { generateBackgroundTool } from "@/mastra/tools/generate-background";
 
 export const backgroundPhotographerAgent = new Agent({
   id: "bg-photo",

@@ -188,6 +188,7 @@ const castingStep = createStep({
 
     // All characters confirmed (or user force-passed after manual selection).
     if (resumeData?.resolved) {
+      emitSceneEvent(sceneId, { type: 'casting_complete', agentId: 'casting' });
       return {
         castingReport: `Casting confirmed: all ${characters.length} character(s) found in registry.`,
         ...passthrough,
@@ -226,6 +227,7 @@ const backgroundStep = createStep({
     // On resume: asset was just generated — skip re-running the agent.
     // The scene writer will read the updated registry and find the new background.
     if (resumeData?.resolved) {
+      emitSceneEvent(sceneId, { type: 'background_complete', agentId: 'bg-photo' });
       return { backgroundReport: `Background confirmed for setting "${setting}".` };
     }
 
@@ -314,9 +316,21 @@ const actingDirectorStep = createStep({
     actingError: z.string().optional(),
     sceneWriterOutput: z.string(),
   }),
-  execute: async ({ inputData, getInitData }) => {
+  suspendSchema: z.object({
+    characterId: z.string(),
+    emotion: z.string(),
+    castId: z.string(),
+  }),
+  resumeSchema: z.object({ resolved: z.literal(true) }),
+  execute: async ({ inputData, suspend, resumeData, getInitData }) => {
     const { sceneWriterOutput } = inputData;
     const { sceneId } = getInitData<WorkflowInput>();
+
+    // On resume: user just generated the variant — pass through to sceneCheckStep.
+    if (resumeData?.resolved) {
+      return { actingReport: 'Variant confirmed.', sceneWriterOutput };
+    }
+
     try {
       const actingReport = await streamAgentWithLogging(
         actingDirectorAgent,
@@ -325,6 +339,8 @@ const actingDirectorStep = createStep({
         'acting-dir',
       );
 
+      // Find the first unresolved portrait variant and suspend for it.
+      // The workflow waits for the user to generate it before running sceneCheckStep.
       try {
         const { script } = parseSceneScript(sceneWriterOutput);
         if (script && Array.isArray(script.unresolved)) {
@@ -345,11 +361,13 @@ const actingDirectorStep = createStep({
                 requiredEmotion: emotion,
                 castId,
               });
+              // Suspend for the first missing variant; resume after user generates it.
+              return await suspend({ characterId, emotion, castId });
             }
           }
         }
       } catch {
-        // Non-fatal
+        // Non-fatal — if parsing fails, continue to sceneCheckStep
       }
 
       return { actingReport, sceneWriterOutput };

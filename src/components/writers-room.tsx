@@ -57,15 +57,24 @@ const roomTileConfig: Record<RoomId, { primary: string; secondary: string }> = {
 };
 
 export function WritersRoomInterface() {
+  const [sceneId, setSceneId] = useState<string | null>(null);
   const [events, setEvents] = useState<WritersRoomEvent[]>([]);
   const [activeView, setActiveView] = useState<ViewId>("agent-studio");
   const [modalAction, setModalAction] = useState<PendingAction | null>(null);
+  const [isRestarting, setIsRestarting] = useState(false);
+  // Track action IDs that have been sent to the server to prevent double-resolves
+  // during the SSE propagation window (~500ms). A ref avoids re-renders.
+  const inflightActions = useRef(new Set<string>());
 
   useEffect(() => {
-    const id = sessionStorage.getItem("mimpi-scene-id");
-    if (!id) return;
+    setSceneId(sessionStorage.getItem("mimpi-scene-id"));
+  }, []);
 
-    const es = new EventSource(`/api/scenes/${id}/stream`);
+  useEffect(() => {
+    if (!sceneId) return;
+    inflightActions.current.clear();
+
+    const es = new EventSource(`/api/scenes/${sceneId}/stream`);
     es.onmessage = (e) => {
       try {
         const event = JSON.parse(e.data) as WritersRoomEvent;
@@ -78,7 +87,31 @@ export function WritersRoomInterface() {
       // Don't crash — SSE will auto-reconnect or we hit the timeout
     };
     return () => es.close();
-  }, []);
+  }, [sceneId]);
+
+  const restartWorkflow = async () => {
+    const prose = sessionStorage.getItem("mimpi-prose");
+    if (!prose) return;
+    if (!window.confirm("Restart the writing process with the same prompt? All current progress will be lost.")) return;
+
+    setIsRestarting(true);
+    try {
+      const res = await fetch("/api/workflow/visual-novel-director", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prose }),
+      });
+      const { sceneId: newSceneId, runId: newRunId } = await res.json() as { sceneId: string; runId: string };
+      sessionStorage.setItem("mimpi-scene-id", newSceneId);
+      sessionStorage.setItem("mimpi-run-id", newRunId);
+      setEvents([]);
+      setSceneId(newSceneId);
+    } catch (err) {
+      console.error("Failed to restart workflow:", err);
+    } finally {
+      setIsRestarting(false);
+    }
+  };
 
   const roomState = useMemo(
     () => reduceWritersRoomEvents(baselineWritersRoomAgents, events),
@@ -117,16 +150,15 @@ export function WritersRoomInterface() {
   const resolveAction = (agent: WritersRoomAgent, resolution: string) => {
     const action = agent.pendingAction;
     if (!action) return;
+    if (inflightActions.current.has(action.id)) return;
+    inflightActions.current.add(action.id);
+
     const sceneId = sessionStorage.getItem("mimpi-scene-id") ?? undefined;
     const runId = sessionStorage.getItem("mimpi-run-id") ?? undefined;
 
-    setEvents((current) => [
-      ...current,
-      { type: "user_action_resolved", agentId: agent.id, actionId: action.id, resolution },
-    ]);
     setModalAction(null);
 
-    // Fire-and-forget — SSE stream delivers agent_tool_call/result and asset_generated events
+    // Fire-and-forget — SSE stream delivers user_action_resolved and asset_generated events
     fetch(`/api/agents/${agent.id}/resolve`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -136,6 +168,7 @@ export function WritersRoomInterface() {
         sceneId,
         runId,
         kind: action.kind,
+        actionId: action.id,
         castId: action.castId,
         characterName: action.characterName,
         requiredEmotion: action.requiredEmotion,
@@ -181,6 +214,14 @@ export function WritersRoomInterface() {
 
   return (
     <div className="h-screen overflow-hidden bg-[#EDE8C8] font-sans text-[#1C2840]">
+      <button
+        onClick={restartWorkflow}
+        disabled={isRestarting}
+        className="pixel-btn fixed right-4 top-4 z-50 bg-[#FFD4D9] text-[#B81828] text-[11px] opacity-80 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        {isRestarting ? "Restarting…" : "↺ Restart Writing Process"}
+      </button>
+
       <div className="grid h-full grid-cols-1 gap-3 px-3 py-3 lg:grid-cols-[360px_1fr]">
         <LiveFeed feed={roomState.feed} canPlay={canPlay} onPlay={playScene} sceneCheckIssues={roomState.sceneCheckIssues} />
 
@@ -311,6 +352,7 @@ function LiveFeed({
       ) : (
         <p className="gba-blink mt-3 text-[20px] text-[#1C3A2A]" aria-hidden="true" />
       )}
+
     </aside>
   );
 }

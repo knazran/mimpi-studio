@@ -3,7 +3,6 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   output: "standalone",
   serverExternalPackages: [
-    "@copilotkit/runtime",
     "@mastra/duckdb",
     "@duckdb/node-api",
     "@duckdb/node-bindings",

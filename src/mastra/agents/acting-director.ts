@@ -1,7 +1,7 @@
 import { openai } from "@ai-sdk/openai";
 import { Agent } from "@mastra/core/agent";
 import { lookupPortraitTool } from "@/mastra/tools/registry-tools";
-import { generatePortraitVariantTool } from "@/mastra/tools/asset-generation";
+import { generatePortraitVariantTool } from "@/mastra/tools/generate-portrait-variant";
 
 export const actingDirectorAgent = new Agent({
   id: "acting-dir",

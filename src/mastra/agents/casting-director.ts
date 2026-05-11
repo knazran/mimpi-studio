@@ -4,7 +4,7 @@ import {
   lookupCharacterTool,
   createCharacterTool,
 } from "@/mastra/tools/registry-tools";
-import { generateBasePortraitTool } from "@/mastra/tools/asset-generation";
+import { generateBasePortraitTool } from "@/mastra/tools/generate-base-portrait";
 
 export const castingDirectorAgent = new Agent({
   id: "casting",

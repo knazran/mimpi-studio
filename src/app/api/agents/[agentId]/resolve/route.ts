@@ -24,6 +24,7 @@ type ResolveBody = {
   characterName?: string;
   requiredEmotion?: string;
   sceneName?: string;
+  actionId?: string;
 };
 
 type ResolveContext = ResolveBody & { agentId: string };
@@ -49,7 +50,7 @@ function stripGeneratePrefix(resolution: string): string {
 
 async function resumeWorkflowStep(
   ctx: ResolveContext,
-  stepId: 'castingStep' | 'backgroundStep',
+  stepId: 'castingStep' | 'backgroundStep' | 'actingDirectorStep',
   forcePass = false,
 ): Promise<void> {
   const { sceneId, runId, agentId } = ctx;
@@ -116,6 +117,7 @@ Emotion: ${requiredEmotion}
 
 Call generate-portrait-variant now with characterId="${castId}", emotion="${requiredEmotion}", description="${characterName ?? castId} expressing ${requiredEmotion}. Maintain the established character design and art style."`;
     },
+    resume: (ctx) => resumeWorkflowStep(ctx, 'actingDirectorStep'),
   },
 };
 
@@ -151,6 +153,17 @@ export async function POST(
     }
     if (!resolution || typeof resolution !== 'string') {
       return NextResponse.json({ error: 'resolution is required' }, { status: 400 });
+    }
+
+    // Emit server-authoritatively so the UI state update comes from the backend event stream,
+    // not from a local optimistic update that can race with subsequent SSE events.
+    if (sceneId) {
+      emitSceneEvent(sceneId, {
+        type: 'user_action_resolved',
+        agentId,
+        actionId: body.actionId,
+        resolution,
+      });
     }
 
     const isGenerate = resolution.startsWith('Generate');

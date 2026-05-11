@@ -117,10 +117,12 @@ export type WritersRoomEvent =
   | { type: "scene_check_passes"; agentId: "director" }
   | { type: "scene_check_issues"; agentId: "director"; issues: string[] }
   | { type: "render_complete"; agentId: "renderer" }
+  | { type: "casting_complete"; agentId: "casting" }
+  | { type: "background_complete"; agentId: "bg-photo" }
   | {
       type: "user_action_resolved";
       agentId: string;
-      actionId: string;
+      actionId?: string;
       resolution: string;
     }
   | { type: "agent_log_chunk";       agentId: string; chunk: string }
@@ -433,6 +435,30 @@ export function reduceWritersRoomEvents(
       director.eventTrail.push("Project signed off");
 
       feed.push({ id: `render-${ts}`, agentId: "director", roomId: "agent-studio", message: "Director: Visual novel is ready to preview.", timestamp: ts });
+      return;
+    }
+
+    if (event.type === "casting_complete") {
+      const agent = agents.find((a) => a.id === "casting")!;
+      agent.state = "done";
+      agent.message = "Cast confirmed — characters registered.";
+      agent.attentionLevel = "none";
+      agent.progressDetail = "Cast locked in";
+      agent.lastUpdated = ts;
+      agent.eventTrail.push("Cast confirmed");
+      feed.push({ id: `casting-done-${ts}`, agentId: "casting", roomId: "agent-studio", message: "Casting Director: Cast confirmed.", timestamp: ts });
+      return;
+    }
+
+    if (event.type === "background_complete") {
+      const agent = agents.find((a) => a.id === "bg-photo")!;
+      agent.state = "done";
+      agent.message = "Background confirmed — scene environment locked in.";
+      agent.attentionLevel = "none";
+      agent.progressDetail = "BG locked in";
+      agent.lastUpdated = ts;
+      agent.eventTrail.push("Background confirmed");
+      feed.push({ id: `bg-done-${ts}`, agentId: "bg-photo", roomId: "agent-studio", message: "BG Photographer: Background confirmed.", timestamp: ts });
       return;
     }
 

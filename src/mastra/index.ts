@@ -6,7 +6,6 @@ import {
   ConsoleExporter,
   SensitiveDataFilter,
 } from "@mastra/observability";
-import { writersRoomAgent } from "./agents";
 import { castingDirectorAgent } from "./agents/casting-director";
 import { backgroundPhotographerAgent } from "./agents/background-photographer";
 import { sceneWriterAgent } from "./agents/scene-writer";
@@ -18,7 +17,6 @@ const LOG_LEVEL = (process.env.LOG_LEVEL as LogLevel) || "info";
 
 export const mastra = new Mastra({
   agents: {
-    writersRoomAgent,
     castingDirectorAgent,
     backgroundPhotographerAgent,
     sceneWriterAgent,
