@@ -48,7 +48,12 @@ export type PendingAction = {
   kind?: "cast-selection" | "background-selection" | "variant-generation" | "simple";
   characterName?: string;
   availableCasts?: MockCastAsset[];
-  sceneName?: string;
+  locationName?: string;
+  backgroundDescription?: string;
+  backgroundTimeOfDay?: string;
+  backgroundShotFraming?: string;
+  backgroundIndex?: number;
+  backgroundTotal?: number;
   availableBackgrounds?: MockBackgroundAsset[];
   requiredEmotion?: string;
   castId?: string;
@@ -105,7 +110,16 @@ export type WritersRoomEvent =
   | { type: "characters_identified"; agentId: "director" }
   | { type: "parallel_agents_started" }
   | { type: "cast_missing"; agentId: "casting"; characterName: string }
-  | { type: "background_missing"; agentId: "bg-photo"; sceneName: string }
+  | {
+      type: "background_missing";
+      agentId: "bg-photo";
+      locationName: string;
+      description: string;
+      timeOfDay: string;
+      shotFraming: string;
+      index: number;
+      total: number;
+    }
   | {
       type: "variant_missing";
       agentId: "acting-dir";
@@ -329,31 +343,37 @@ export function reduceWritersRoomEvents(
 
     if (event.type === "background_missing") {
       const agent = agents.find((a) => a.id === "bg-photo")!;
+      const counter = `${event.index + 1}/${event.total}`;
       agent.state = "needs-attention";
-      agent.message = `No background assigned for "${event.sceneName}".`;
+      agent.message = `No background assigned for "${event.locationName}" (${counter}).`;
       agent.attentionLevel = "high";
       agent.progressDetail = "BG missing";
       agent.lastUpdated = ts;
-      agent.eventTrail.push(`BG missing: ${event.sceneName}`);
+      agent.eventTrail.push(`BG missing: ${event.locationName} (${counter})`);
       const bgAction: PendingAction = {
-        id: `bg-photo-bg-missing-${event.sceneName}`,
+        id: `bg-photo-bg-missing-${event.locationName}-${event.index}`,
         agentId: "bg-photo",
         severity: "warning",
-        title: `Background for ${event.sceneName}`,
-        description: `No background is assigned to "${event.sceneName}". Pick from the library or generate a new one.`,
+        title: `Background ${counter} — ${event.locationName}`,
+        description: `No background is registered for "${event.locationName}" (${event.timeOfDay}, ${event.shotFraming}). Pick from the library or generate a new one.`,
         primaryActionLabel: "Open BG Picker ▶",
         secondaryActionLabel: "Use placeholder",
-        evidence: `Scene "${event.sceneName}" requires a background that is not yet in the registry.`,
+        evidence: `${event.description}`,
         resolutionStatus: "open",
         kind: "background-selection",
-        sceneName: event.sceneName,
+        locationName: event.locationName,
+        backgroundDescription: event.description,
+        backgroundTimeOfDay: event.timeOfDay,
+        backgroundShotFraming: event.shotFraming,
+        backgroundIndex: event.index,
+        backgroundTotal: event.total,
       };
       if (!agent.pendingAction) {
         agent.pendingAction = bgAction;
       } else {
         agent.pendingActionQueue.push(bgAction);
       }
-      feed.push({ id: `bg-missing-${ts}`, agentId: "bg-photo", roomId: "agent-studio", message: `BG Photographer: No background for ${event.sceneName} — input needed.`, timestamp: ts });
+      feed.push({ id: `bg-missing-${ts}-${event.index}`, agentId: "bg-photo", roomId: "agent-studio", message: `BG Photographer: No background for ${event.locationName} (${counter}) — input needed.`, timestamp: ts });
       return;
     }
 

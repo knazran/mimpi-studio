@@ -1,6 +1,6 @@
 import { mastra } from '@/mastra';
 import { rerunSceneAndValidate } from '@/lib/scene-validation';
-import { appendCastSelection, setBackgroundSelection } from '@/lib/scene-selections';
+import { appendCastSelection, appendBackgroundSelection } from '@/lib/scene-selections';
 
 export type ResolveBody = {
   message: string;
@@ -12,7 +12,11 @@ export type ResolveBody = {
   backgroundId?: string;
   characterName?: string;
   requiredEmotion?: string;
-  sceneName?: string;
+  locationName?: string;
+  backgroundDescription?: string;
+  backgroundTimeOfDay?: string;
+  backgroundShotFraming?: string;
+  backgroundIndex?: number;
   actionId?: string;
 };
 
@@ -53,8 +57,11 @@ export async function resumeWorkflowStep(
   if (stepId === 'castingStep' && ctx.castId && ctx.characterName) {
     appendCastSelection(sceneId, { proseName: ctx.characterName, castId: ctx.castId });
   }
-  if (stepId === 'backgroundStep' && ctx.backgroundId) {
-    setBackgroundSelection(sceneId, ctx.backgroundId);
+  if (stepId === 'backgroundStep' && ctx.backgroundId && ctx.locationName) {
+    appendBackgroundSelection(sceneId, {
+      locationName: ctx.locationName,
+      backgroundId: ctx.backgroundId,
+    });
   }
 
   const resumeData =
@@ -67,10 +74,13 @@ export async function resumeWorkflowStep(
               ? { proseName: ctx.characterName, castId: ctx.castId }
               : undefined,
         }
-      : stepId === 'backgroundStep' && ctx.backgroundId
+      : stepId === 'backgroundStep' && ctx.backgroundId && ctx.locationName
       ? {
           resolved: true as const,
-          selectedBackground: { backgroundId: ctx.backgroundId },
+          selectedBackground: {
+            locationName: ctx.locationName,
+            backgroundId: ctx.backgroundId,
+          },
         }
       : { resolved: true as const };
 
@@ -110,13 +120,26 @@ Call create-character with id="${characterId}" and displayName="${characterName}
   },
 
   'background-selection': {
-    buildInstruction: ({ resolution, sceneName }) => {
-      const description = stripGeneratePrefix(resolution);
+    buildInstruction: (ctx) => {
+      const userDescription = stripGeneratePrefix(ctx.resolution);
+      const location = ctx.locationName ?? 'scene';
+      const tagParts = [location];
+      if (ctx.backgroundTimeOfDay) tagParts.push(ctx.backgroundTimeOfDay);
+      if (ctx.backgroundShotFraming) tagParts.push(ctx.backgroundShotFraming);
+      const tagList = tagParts.map((t) => `"${t}"`).join(', ');
+      const briefLines = [
+        `Location: ${location}`,
+        ctx.backgroundTimeOfDay ? `Time of day: ${ctx.backgroundTimeOfDay}` : null,
+        ctx.backgroundShotFraming ? `Shot framing: ${ctx.backgroundShotFraming}` : null,
+        ctx.backgroundDescription ? `Director's brief: ${ctx.backgroundDescription}` : null,
+        `User description: ${userDescription}`,
+      ]
+        .filter(Boolean)
+        .join('\n');
       return `User approved generating a new background.
-Scene: ${sceneName ?? 'scene'}
-Description: ${description}
+${briefLines}
 
-Call generate-background with description="${description}" and appropriate tags derived from the scene name and description.`;
+Call generate-background with description="${userDescription}" and tags=[${tagList}].`;
     },
     resume: (ctx) => resumeWorkflowStep(ctx, 'backgroundStep'),
   },

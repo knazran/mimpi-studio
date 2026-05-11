@@ -89,35 +89,63 @@ export function lookupCharacterByName(name: string): CharacterAsset | null {
   );
 }
 
+// Tokenize a string into lowercase, accent-stripped words (2+ chars).
+function tokenizeTag(s: string): Set<string> {
+  return new Set(
+    s.toLowerCase()
+      .normalize('NFD').replace(/[̀-ͯ]/g, '')
+      .split(/[\s,_/-]+/)
+      .filter((w) => w.length >= 2),
+  );
+}
+
+// Tag-based background lookup.
+//
+// The first element of `tags` is treated as the REQUIRED location anchor —
+// a background only qualifies if its own tags contain at least one token from
+// `tags[0]`. This prevents false positives where a 3-tag query like
+// `[rooftop, night, wide-establishing]` would otherwise match any `night`-tagged
+// background regardless of location.
+//
+// Remaining `tags` rank candidates: each background is scored by the count of
+// distinct token overlaps with the rest of the query, and the highest-scoring
+// asset wins (ties broken by insertion order of `Object.values`).
+//
+// Callers with a single tag fall back to "any token overlap" — same as legacy
+// behavior, except still anchored on that one tag.
 export function lookupBackgroundByTags(tags: string[]): BackgroundAsset | null {
+  if (tags.length === 0) return null;
   const registry = readRegistry();
 
-  // Tokenize a string into lowercase, accent-stripped words (2+ chars)
-  const tokenize = (s: string): Set<string> =>
-    new Set(
-      s.toLowerCase()
-       .normalize('NFD').replace(/[̀-ͯ]/g, '')
-       .split(/[\s,_/-]+/)
-       .filter(w => w.length >= 2),
-    );
+  const anchorTokens = tokenizeTag(tags[0]);
+  if (anchorTokens.size === 0) return null;
 
-  // Build a flat keyword set from all query tags
-  const queryWords = new Set<string>();
-  for (const t of tags) {
-    for (const w of tokenize(t)) queryWords.add(w);
+  const rankTokens = new Set<string>();
+  for (let i = 1; i < tags.length; i++) {
+    for (const w of tokenizeTag(tags[i])) rankTokens.add(w);
   }
 
-  // A background matches if any of its tag words overlaps with any query word
-  return (
-    Object.values(registry.backgrounds).find((bg) =>
-      bg.tags.some(t => {
-        for (const w of tokenize(t)) {
-          if (queryWords.has(w)) return true;
-        }
-        return false;
-      }),
-    ) ?? null
-  );
+  let best: { asset: BackgroundAsset; score: number } | null = null;
+
+  for (const bg of Object.values(registry.backgrounds)) {
+    const bgTokens = new Set<string>();
+    for (const t of bg.tags) for (const w of tokenizeTag(t)) bgTokens.add(w);
+
+    let anchored = false;
+    for (const w of anchorTokens) {
+      if (bgTokens.has(w)) { anchored = true; break; }
+    }
+    if (!anchored) continue;
+
+    let score = 0;
+    for (const w of rankTokens) if (bgTokens.has(w)) score++;
+
+    if (best === null || score > best.score) {
+      best = { asset: bg, score };
+    }
+  }
+
+  return best?.asset ?? null;
 }
 
 export function lookupPortrait(
@@ -148,7 +176,7 @@ export async function upsertBackground(asset: BackgroundAsset): Promise<void> {
 
 export function summarizeScopedRegistry(
   registry: Registry,
-  scope: { castIds: string[]; backgroundId: string | null },
+  scope: { castIds: string[]; backgroundIds: string[] },
 ) {
   const scopedCharacters = scope.castIds
     .map((id) => registry.characters[id])
@@ -164,19 +192,15 @@ export function summarizeScopedRegistry(
       })),
     }));
 
-  const scopedBackground = scope.backgroundId
-    ? registry.backgrounds[scope.backgroundId]
-    : null;
-  const backgrounds = scopedBackground
-    ? [
-        {
-          id: scopedBackground.id,
-          tags: scopedBackground.tags,
-          description: scopedBackground.description,
-          variants: scopedBackground.variants ? Object.keys(scopedBackground.variants) : [],
-        },
-      ]
-    : [];
+  const backgrounds = scope.backgroundIds
+    .map((id) => registry.backgrounds[id])
+    .filter((bg): bg is BackgroundAsset => Boolean(bg))
+    .map((bg) => ({
+      id: bg.id,
+      tags: bg.tags,
+      description: bg.description,
+      variants: bg.variants ? Object.keys(bg.variants) : [],
+    }));
 
   return {
     version: registry.version,

@@ -54,7 +54,11 @@ export function useWritersRoomActions({
         backgroundId,
         characterName: action.characterName,
         requiredEmotion: action.requiredEmotion,
-        sceneName: action.sceneName,
+        locationName: action.locationName,
+        backgroundDescription: action.backgroundDescription,
+        backgroundTimeOfDay: action.backgroundTimeOfDay,
+        backgroundShotFraming: action.backgroundShotFraming,
+        backgroundIndex: action.backgroundIndex,
       }),
     }).catch((err) => console.error('resolve failed:', err));
   };
@@ -95,6 +99,7 @@ export function useWritersRoomActions({
       };
       sessionStorage.setItem('script', JSON.stringify(script));
       sessionStorage.setItem('registry', JSON.stringify(registry));
+      sessionStorage.setItem('mimpi-scene-id', currentSceneId);
       router.push('/play');
     } catch (err) {
       console.error('Failed to load scene for playback:', err);

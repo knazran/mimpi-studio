@@ -15,7 +15,7 @@ import { z } from 'zod';
 import fs from 'fs';
 import path from 'path';
 
-import { extractSceneElementsTool } from '@/mastra/tools/scene-analysis';
+import { extractSceneElementsTool, BackgroundSchema } from '@/mastra/tools/scene-analysis';
 import { castingDirectorAgent } from '@/mastra/agents/casting-director';
 import { backgroundPhotographerAgent } from '@/mastra/agents/background-photographer';
 import { sceneWriterAgent } from '@/mastra/agents/scene-writer';
@@ -32,7 +32,7 @@ import { validateSceneScript } from '@/lib/scene-validation';
 import {
   readSelections,
   appendCastSelection,
-  setBackgroundSelection,
+  appendBackgroundSelection,
   type CastSelection,
 } from '@/lib/scene-selections';
 import type { SceneScript } from '@/lib/types/scene-script';
@@ -95,7 +95,7 @@ const analyzeSceneStep = createStep({
     prose: z.string(),
     sceneId: z.string(),
     characters: z.array(z.string()),
-    setting: z.string(),
+    backgrounds: z.array(BackgroundSchema),
     mood: z.string(),
     summary: z.string(),
   }),
@@ -126,7 +126,7 @@ const analyzeSceneStep = createStep({
         prose,
         sceneId,
         characters: toolResult.characters,
-        setting: toolResult.setting,
+        backgrounds: toolResult.backgrounds,
         mood: toolResult.mood,
         summary: toolResult.summary,
       };
@@ -137,7 +137,7 @@ const analyzeSceneStep = createStep({
         prose,
         sceneId,
         characters: [],
-        setting: '',
+        backgrounds: [],
         mood: '',
         summary: `Error during scene analysis: ${String(err)}`,
       };
@@ -154,7 +154,7 @@ const analyzePassthroughSchema = z.object({
   prose: z.string(),
   sceneId: z.string(),
   characters: z.array(z.string()),
-  setting: z.string(),
+  backgrounds: z.array(BackgroundSchema),
   mood: z.string(),
   summary: z.string(),
 });
@@ -172,7 +172,7 @@ const castingStep = createStep({
     prose: z.string(),
     sceneId: z.string(),
     characters: z.array(z.string()),
-    setting: z.string(),
+    backgrounds: z.array(BackgroundSchema),
     mood: z.string(),
     summary: z.string(),
     selectedCasts: z.array(castSelectionSchema),
@@ -184,7 +184,7 @@ const castingStep = createStep({
     selectedCast: castSelectionSchema.optional(),
   }),
   execute: async ({ inputData, suspend, resumeData }) => {
-    const { sceneId, characters, prose, setting, mood, summary } = inputData;
+    const { sceneId, characters, prose, backgrounds, mood, summary } = inputData;
 
     // On resume with a selection, ensure it's stamped to the sidecar.
     // The resolve route already does this, but doing it again here keeps the
@@ -227,7 +227,7 @@ const castingStep = createStep({
     }
 
     const selectedCasts: CastSelection[] = readSelections(sceneId).selectedCasts;
-    const passthrough = { prose, sceneId, characters, setting, mood, summary, selectedCasts };
+    const passthrough = { prose, sceneId, characters, backgrounds, mood, summary, selectedCasts };
 
     // All characters confirmed (or user force-passed after manual selection).
     if (resumeData?.resolved) {
@@ -251,10 +251,16 @@ const castingStep = createStep({
 
 // ---------------------------------------------------------------------------
 // Step 2b — backgroundStep
-// Runs the background agent first, then suspends if it reports no real match.
-// The pre-check (lookupBackgroundByTags) is intentionally skipped here —
-// tag-overlap matching is too fuzzy and returns false positives.
-// The agent's natural-language verdict is the source of truth.
+//
+// Walks the ordered `backgrounds` array sequentially. For each entry, asks the
+// photographer agent to find a match in the registry; if the agent reports no
+// match the step suspends with full composition context so the UI can prompt
+// the user to pick or generate that specific background.
+//
+// On resume the loop re-derives its progress from the sidecar (which entries
+// already have a backgroundId), which lets `rerunSceneAndValidate` reconstruct
+// the workflow from scratch after a server restart without re-prompting for
+// already-resolved backgrounds.
 // ---------------------------------------------------------------------------
 const backgroundStep = createStep({
   id: 'backgroundStep',
@@ -262,53 +268,87 @@ const backgroundStep = createStep({
   outputSchema: z.object({
     backgroundReport: z.string(),
   }),
-  suspendSchema: z.object({ missingSetting: z.string() }),
+  suspendSchema: z.object({
+    missingBackground: BackgroundSchema.extend({
+      index: z.number(),
+      total: z.number(),
+    }),
+  }),
   resumeSchema: z.object({
     resolved: z.literal(true),
-    selectedBackground: z.object({ backgroundId: z.string() }).optional(),
+    selectedBackground: z
+      .object({ locationName: z.string(), backgroundId: z.string() })
+      .optional(),
   }),
   execute: async ({ inputData, suspend, resumeData }) => {
-    const { sceneId, setting, mood } = inputData;
+    const { sceneId, backgrounds, mood } = inputData;
 
-    // On resume with a selection, ensure it's stamped to the sidecar.
-    if (resumeData?.selectedBackground?.backgroundId) {
-      setBackgroundSelection(sceneId, resumeData.selectedBackground.backgroundId);
+    // On resume with a selection, stamp the sidecar before re-deriving progress.
+    if (resumeData?.selectedBackground) {
+      appendBackgroundSelection(sceneId, resumeData.selectedBackground);
     }
 
-    // On resume: asset was just generated — skip re-running the agent.
-    // The scene writer will read the updated registry and find the new background.
-    if (resumeData?.resolved) {
+    if (backgrounds.length === 0) {
       emitSceneEvent(sceneId, { type: 'background_complete', agentId: 'bg-photo' });
-      return { backgroundReport: `Background confirmed for setting "${setting}".` };
+      return { backgroundReport: 'No backgrounds requested for this scene.' };
     }
 
-    // Run agent to search the registry.
-    const backgroundReport = await streamAgentWithLogging(
-      backgroundPhotographerAgent,
-      `Find a background for setting '${setting}' with mood '${mood}'. Tags to try: [${setting}, ${mood}].`,
-      sceneId,
-      'bg-photo',
+    const resolvedNames = new Set(
+      readSelections(sceneId).selectedBackgroundIds.map((b) => b.locationName.toLowerCase()),
     );
 
-    // Agent explicitly reports no real match — suspend and wait for user to generate one.
-    const noMatch = /no matching background/i.test(backgroundReport);
-    if (noMatch) {
-      emitSceneEvent(sceneId, { type: 'background_missing', agentId: 'bg-photo', sceneName: setting });
-      return suspend({ missingSetting: setting });
-    }
+    for (let i = 0; i < backgrounds.length; i++) {
+      const bg = backgrounds[i];
+      if (resolvedNames.has(bg.locationName.toLowerCase())) continue;
 
-    // Happy path: agent says there's a match. Re-run the same lookup so the
-    // workflow records the concrete id, not just the natural-language report.
-    try {
-      const matched = lookupBackgroundByTags([setting, mood]);
-      if (matched) {
-        setBackgroundSelection(sceneId, matched.id);
+      const agentReport = await streamAgentWithLogging(
+        backgroundPhotographerAgent,
+        `Find a background for location '${bg.locationName}' (${bg.timeOfDay}, ${bg.shotFraming}, mood '${mood}'). ` +
+          `Description: ${bg.description}. ` +
+          `Tags to try: [${bg.locationName}, ${bg.timeOfDay}, ${bg.shotFraming}].`,
+        sceneId,
+        'bg-photo',
+      );
+
+      const noMatch = /no matching background/i.test(agentReport);
+      if (noMatch) {
+        emitSceneEvent(sceneId, {
+          type: 'background_missing',
+          agentId: 'bg-photo',
+          locationName: bg.locationName,
+          description: bg.description,
+          timeOfDay: bg.timeOfDay,
+          shotFraming: bg.shotFraming,
+          index: i,
+          total: backgrounds.length,
+        });
+        return suspend({
+          missingBackground: {
+            ...bg,
+            index: i,
+            total: backgrounds.length,
+          },
+        });
       }
-    } catch {
-      // Registry unavailable — selection sidecar will be empty; sceneWriterStep guards against this.
+
+      // Agent says there's a match — record the concrete id so sceneWriterStep
+      // gets a real BackgroundId rather than only the natural-language report.
+      try {
+        const matched = lookupBackgroundByTags([bg.locationName, bg.timeOfDay, bg.shotFraming]);
+        if (matched) {
+          appendBackgroundSelection(sceneId, {
+            locationName: bg.locationName,
+            backgroundId: matched.id,
+          });
+          resolvedNames.add(bg.locationName.toLowerCase());
+        }
+      } catch {
+        // Registry unavailable — sceneWriterStep guards against missing selections.
+      }
     }
 
-    return { backgroundReport };
+    emitSceneEvent(sceneId, { type: 'background_complete', agentId: 'bg-photo' });
+    return { backgroundReport: `Resolved ${backgrounds.length} background(s).` };
   },
 });
 
@@ -325,7 +365,7 @@ const sceneWriterStep = createStep({
       prose: z.string(),
       sceneId: z.string(),
       characters: z.array(z.string()),
-      setting: z.string(),
+      backgrounds: z.array(BackgroundSchema),
       mood: z.string(),
       summary: z.string(),
       selectedCasts: z.array(castSelectionSchema),
@@ -338,23 +378,36 @@ const sceneWriterStep = createStep({
     sceneWriterOutputPath: z.string(),
   }),
   execute: async ({ inputData }) => {
-    const { prose, sceneId, setting, mood, selectedCasts } = inputData.castingStep;
+    const { prose, sceneId, backgrounds, mood, selectedCasts } = inputData.castingStep;
     try {
       const registry = readRegistry();
-      const { selectedBackgroundId } = readSelections(sceneId);
+      const { selectedBackgroundIds } = readSelections(sceneId);
       const castIds = Array.from(new Set(selectedCasts.map((c) => c.castId)));
+      const backgroundIds = selectedBackgroundIds.map((b) => b.backgroundId);
       const scopedRegistry = summarizeScopedRegistry(registry, {
         castIds,
-        backgroundId: selectedBackgroundId,
+        backgroundIds,
       });
       const mappingLines = selectedCasts
         .map((c) => `  "${c.proseName}" -> ${c.castId}`)
         .join('\n');
+      const backgroundMappingLines = selectedBackgroundIds
+        .map((b) => `  "${b.locationName}" -> ${b.backgroundId}`)
+        .join('\n');
+      const openingBackgroundId = selectedBackgroundIds[0]?.backgroundId ?? null;
+      const backgroundContextLines = backgrounds
+        .map(
+          (b, i) =>
+            `  ${i + 1}. "${b.locationName}" — ${b.timeOfDay}, ${b.shotFraming}. ${b.description}`,
+        )
+        .join('\n');
       const userMessage = [
         `Scoped registry (only the assets selected for this scene):\n${JSON.stringify(scopedRegistry, null, 2)}`,
         `Prose-name to cast-id mapping (use these ids verbatim when a beat references the prose name):\n${mappingLines || '  (no mappings)'}`,
-        `Background to stage in the opening scene beat: ${selectedBackgroundId ?? '(none — emit an unresolved background entry)'}`,
-        `Scene context: Setting "${setting}", mood "${mood}".`,
+        `Background mapping (locationName -> backgroundId, in narrative order):\n${backgroundMappingLines || '  (no backgrounds resolved)'}`,
+        `Opening background (use this id in the first \`scene\` beat): ${openingBackgroundId ?? '(none — emit an unresolved background entry)'}`,
+        `Scene locations (in narrative order — emit a new \`scene\` beat when the prose transitions to a new location):\n${backgroundContextLines || '  (no backgrounds)'}`,
+        `Scene mood: "${mood}".`,
         `Prose:\n${prose}`,
       ].join('\n\n');
       // Save the full writer prompt so sceneCheckStep can re-use it for repair attempts.

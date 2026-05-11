@@ -7,12 +7,13 @@ import type { SceneScript, Registry } from '@/lib/types/scene-script';
 type Phase = 'loading' | 'start' | 'playing' | 'ended';
 
 export default function PlayPage() {
-  const [script, setScript]     = useState<SceneScript | null>(null);
-  const [registry, setRegistry] = useState<Registry | null>(null);
-  const [phase, setPhase]       = useState<Phase>('loading');
+  const [script, setScript]       = useState<SceneScript | null>(null);
+  const [registry, setRegistry]   = useState<Registry | null>(null);
+  const [phase, setPhase]         = useState<Phase>('loading');
   const [replayKey, setReplayKey] = useState(0);
+  const [writerSceneId, setWriterSceneId] = useState<string | null>(null);
 
-  // Read script + registry from sessionStorage; fall back to sample fixtures
+  // Read script + registry (+ scene id for back-link) from sessionStorage; fall back to samples
   useEffect(() => {
     let parsedScript: SceneScript = sampleScript;
     let parsedRegistry: Registry  = sampleRegistry;
@@ -26,6 +27,7 @@ export default function PlayPage() {
       // fall back to samples
     }
 
+    setWriterSceneId(sessionStorage.getItem('mimpi-scene-id'));
     setScript(parsedScript);
     setRegistry(parsedRegistry);
     setPhase('start');
@@ -102,7 +104,7 @@ export default function PlayPage() {
             Replay Scene
           </button>
           <a
-            href="/writers-room"
+            href={writerSceneId ? `/writers-room?scene=${writerSceneId}` : '/writers-room'}
             className="vn-btn text-center"
           >
             Back to Writers Room

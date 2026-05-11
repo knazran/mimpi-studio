@@ -12,7 +12,7 @@ import {
   getHandler,
   toolNameToAssetType,
 } from '@/lib/resolution';
-import { appendCastSelection, setBackgroundSelection } from '@/lib/scene-selections';
+import { appendCastSelection, appendBackgroundSelection } from '@/lib/scene-selections';
 
 const agentMap: Record<string, Agent> = {
   casting: castingDirectorAgent,
@@ -99,7 +99,12 @@ export async function POST(
           castId: result.assetId,
         });
       } else if (assetType === 'background' && result.assetId) {
-        setBackgroundSelection(sceneId, result.assetId);
+        // locationName is the per-scene handle the breakdown produced; without it
+        // the workflow's resume loop can't tell which entry was just satisfied.
+        appendBackgroundSelection(sceneId, {
+          locationName: body.locationName ?? 'scene',
+          backgroundId: result.assetId,
+        });
       }
     }
 

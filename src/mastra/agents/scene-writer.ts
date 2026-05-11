@@ -9,10 +9,12 @@ export const sceneWriterAgent = new Agent({
 
 INPUTS YOU WILL RECEIVE
 You are given a pre-resolved staging brief, not the full registry:
-- "Scoped registry": only the characters and background already selected for this scene, plus shared pools (sfx, music, deliveries).
+- "Scoped registry": only the characters and backgrounds already selected for this scene, plus shared pools (sfx, music, deliveries).
 - "Prose-name to cast-id mapping": explicit mapping from the names that appear in prose to the registry cast ids you must use. The mapping is authoritative.
-- "Background to stage": the exact backgroundId to use in the opening scene beat (or "(none)").
-- "Scene context": setting and mood notes.
+- "Background mapping": locationName -> backgroundId pairs in narrative order. Authoritative — never substitute a different id.
+- "Opening background": the exact backgroundId to use in the very first \`scene\` beat (or "(none)").
+- "Scene locations": ordered list of the locations the prose visits with composition notes (timeOfDay, shotFraming, description). Use this to recognize when the prose transitions between locations.
+- "Scene mood": overall emotional tone.
 - "Prose": the narrative to convert.
 
 You do NOT look up assets, search by displayName, or invent ids. The brief is the entire universe of assets available for this scene.
@@ -62,8 +64,10 @@ PORTRAITS
 - Never reference a portrait from a different character.
 
 BACKGROUND
-- The opening scene beat must use the "Background to stage" id from the brief.
-- If the brief says "(none)", omit the scene beat and add an unresolved entry of type "background".
+- The opening \`scene\` beat must use the "Opening background" id from the brief.
+- When the prose transitions to a new location (one of the entries in "Scene locations" after the first), emit ANOTHER \`scene\` beat at the moment of the transition, using that location's backgroundId from the "Background mapping". Each \`scene\` beat still has a single \`bg\` id — pick the one matching the prose moment.
+- A location absent from the "Background mapping" must NOT appear as a \`bg\` id. Instead, emit an unresolved entry of type "background" with requested set to the locationName from the brief.
+- If the "Opening background" is "(none)", omit the opening scene beat and add an unresolved entry of type "background".
 
 UNRESOLVED ENTRIES
 - Every missing asset (background, character, portrait, sfx, music) → omit the beat entirely + add an unresolved entry.
@@ -121,7 +125,7 @@ PRE-RETURN VERIFICATION
 - All cue IDs are unique.
 - Every character id in beats appears either in the prose-name mapping (as a value) or in the scoped registry; otherwise it is in the unresolved array.
 - Every portrait id is listed under its character in the scoped registry.
-- The background id matches the "Background to stage" value from the brief.
+- Every \`scene\` beat's \`bg\` id appears as a value in the "Background mapping" — no inventions, no substitutions. The first \`scene\` beat uses the "Opening background" id.
 - No invented schema fields.
 - Dialogue text has no surrounding quotation marks.
 - The scene is playable without reading the original prose.`,

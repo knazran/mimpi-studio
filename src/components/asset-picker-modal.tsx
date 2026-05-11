@@ -91,7 +91,9 @@ export function AssetPickerModal({
 }) {
   const [mode, setMode] = useState<PickerMode>("browse");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [generateDescription, setGenerateDescription] = useState("");
+  const [generateDescription, setGenerateDescription] = useState(
+    action.kind === "background-selection" ? action.backgroundDescription ?? "" : "",
+  );
   const [loadingAssets, setLoadingAssets] = useState(true);
   const [browseCasts, setBrowseCasts] = useState<MockCastAsset[]>([]);
   const [browseBackgrounds, setBrowseBackgrounds] = useState<MockBackgroundAsset[]>([]);
@@ -132,7 +134,11 @@ export function AssetPickerModal({
 
   const title = isCast
     ? `Cast Picker — ${action.characterName}`
-    : `BG Picker — ${action.sceneName}`;
+    : `BG Picker — ${action.locationName}${
+        typeof action.backgroundIndex === 'number' && typeof action.backgroundTotal === 'number'
+          ? ` (${action.backgroundIndex + 1}/${action.backgroundTotal})`
+          : ''
+      }`;
 
   const handleSelect = () => {
     if (mode === "browse" && selectedId) {

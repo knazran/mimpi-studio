@@ -32,9 +32,10 @@ export async function GET() {
     return NextResponse.json({ scenes: [] });
   }
 
+  // Match only plain "sceneId.json" — exclude .meta.json, .selections.json, etc.
   const files = fs
     .readdirSync(dir)
-    .filter((f) => f.endsWith('.json') && !f.includes('-events'));
+    .filter((f) => /^[^.]+\.json$/.test(f));
 
   const scenes: SceneSummary[] = files.map((file) => {
     const sceneId = file.replace('.json', '');

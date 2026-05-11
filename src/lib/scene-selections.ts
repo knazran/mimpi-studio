@@ -2,10 +2,17 @@ import fs from 'fs';
 import path from 'path';
 
 export type CastSelection = { proseName: string; castId: string };
+export type BackgroundSelection = { locationName: string; backgroundId: string };
 
 export type SceneSelections = {
   selectedCasts: CastSelection[];
-  selectedBackgroundId: string | null;
+  selectedBackgroundIds: BackgroundSelection[];
+};
+
+type LegacySelections = {
+  selectedCasts?: CastSelection[];
+  selectedBackgroundIds?: BackgroundSelection[];
+  selectedBackgroundId?: string | null;
 };
 
 function selectionsPath(sceneId: string): string {
@@ -15,17 +22,30 @@ function selectionsPath(sceneId: string): string {
 export function readSelections(sceneId: string): SceneSelections {
   const file = selectionsPath(sceneId);
   if (!fs.existsSync(file)) {
-    return { selectedCasts: [], selectedBackgroundId: null };
+    return { selectedCasts: [], selectedBackgroundIds: [] };
   }
   try {
     const raw = fs.readFileSync(file, 'utf-8');
-    const parsed = JSON.parse(raw) as Partial<SceneSelections>;
-    return {
-      selectedCasts: Array.isArray(parsed.selectedCasts) ? parsed.selectedCasts : [],
-      selectedBackgroundId: parsed.selectedBackgroundId ?? null,
-    };
+    const parsed = JSON.parse(raw) as LegacySelections;
+
+    const selectedCasts = Array.isArray(parsed.selectedCasts) ? parsed.selectedCasts : [];
+
+    if (Array.isArray(parsed.selectedBackgroundIds)) {
+      return { selectedCasts, selectedBackgroundIds: parsed.selectedBackgroundIds };
+    }
+
+    // Back-compat: lift a legacy single id into the new array shape so old in-flight
+    // scenes keep working until the next save rewrites them.
+    if (parsed.selectedBackgroundId) {
+      return {
+        selectedCasts,
+        selectedBackgroundIds: [{ locationName: 'scene', backgroundId: parsed.selectedBackgroundId }],
+      };
+    }
+
+    return { selectedCasts, selectedBackgroundIds: [] };
   } catch {
-    return { selectedCasts: [], selectedBackgroundId: null };
+    return { selectedCasts: [], selectedBackgroundIds: [] };
   }
 }
 
@@ -44,7 +64,13 @@ export function appendCastSelection(sceneId: string, selection: CastSelection): 
   writeSelections(sceneId, { ...current, selectedCasts: filtered });
 }
 
-export function setBackgroundSelection(sceneId: string, backgroundId: string): void {
+export function appendBackgroundSelection(sceneId: string, selection: BackgroundSelection): void {
   const current = readSelections(sceneId);
-  writeSelections(sceneId, { ...current, selectedBackgroundId: backgroundId });
+  // Replace any prior entry for the same locationName (last write wins), preserving order.
+  const key = selection.locationName.toLowerCase();
+  const filtered = current.selectedBackgroundIds.filter(
+    (b) => b.locationName.toLowerCase() !== key,
+  );
+  filtered.push(selection);
+  writeSelections(sceneId, { ...current, selectedBackgroundIds: filtered });
 }

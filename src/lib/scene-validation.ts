@@ -96,19 +96,22 @@ export async function rerunSceneAndValidate(
   const { prose } = JSON.parse(metaRaw) as { prose: string; sceneId: string };
 
   const registry = readRegistry();
-  const { selectedCasts, selectedBackgroundId } = readSelections(sceneId);
+  const { selectedCasts, selectedBackgroundIds } = readSelections(sceneId);
   const castIds = Array.from(new Set(selectedCasts.map((c) => c.castId)));
-  const scopedRegistry = summarizeScopedRegistry(registry, {
-    castIds,
-    backgroundId: selectedBackgroundId,
-  });
+  const backgroundIds = selectedBackgroundIds.map((b) => b.backgroundId);
+  const scopedRegistry = summarizeScopedRegistry(registry, { castIds, backgroundIds });
   const mappingLines = selectedCasts
     .map((c) => `  "${c.proseName}" -> ${c.castId}`)
+    .join('\n');
+  const openingBackgroundId = selectedBackgroundIds[0]?.backgroundId ?? null;
+  const backgroundMappingLines = selectedBackgroundIds
+    .map((b) => `  "${b.locationName}" -> ${b.backgroundId}`)
     .join('\n');
   const userMessage = [
     `Scoped registry (only the assets selected for this scene):\n${JSON.stringify(scopedRegistry, null, 2)}`,
     `Prose-name to cast-id mapping (use these ids verbatim when a beat references the prose name):\n${mappingLines || '  (no mappings)'}`,
-    `Background to stage in the opening scene beat: ${selectedBackgroundId ?? '(none — emit an unresolved background entry)'}`,
+    `Background mapping (locationName -> backgroundId, in narrative order):\n${backgroundMappingLines || '  (no backgrounds resolved)'}`,
+    `Opening background (use this id in the first \`scene\` beat): ${openingBackgroundId ?? '(none — emit an unresolved background entry)'}`,
     `Prose:\n${prose}`,
   ].join('\n\n');
 
