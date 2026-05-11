@@ -1,11 +1,12 @@
-"use client";
-
+import { Suspense } from "react";
 import { WritersRoomInterface } from "@/components/writers-room";
 
 export default function WritersRoomPage() {
   return (
     <main>
-      <WritersRoomInterface />
+      <Suspense>
+        <WritersRoomInterface />
+      </Suspense>
     </main>
   );
 }

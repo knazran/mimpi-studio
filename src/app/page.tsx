@@ -35,10 +35,9 @@ export default function LandingPage() {
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const { sceneId, runId } = (await res.json()) as { sceneId: string; runId: string };
-      sessionStorage.setItem("mimpi-scene-id", sceneId);
       sessionStorage.setItem("mimpi-run-id", runId);
       sessionStorage.setItem("mimpi-prose", prose);
-      router.push("/writers-room");
+      router.push(`/writers-room?scene=${sceneId}`);
     } catch (err) {
       console.error("Failed to start workflow:", err);
       setIsStarting(false);
@@ -46,8 +45,7 @@ export default function LandingPage() {
   };
 
   const openScene = (sceneId: string) => {
-    sessionStorage.setItem("mimpi-scene-id", sceneId);
-    router.push("/writers-room");
+    router.push(`/writers-room?scene=${sceneId}`);
   };
 
   return (

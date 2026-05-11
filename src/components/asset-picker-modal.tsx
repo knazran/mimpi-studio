@@ -86,7 +86,7 @@ export function AssetPickerModal({
   onClose,
 }: {
   action: PendingAction;
-  onSelect: (resolution: string) => void;
+  onSelect: (resolution: string, selectedId?: string) => void;
   onClose: () => void;
 }) {
   const [mode, setMode] = useState<PickerMode>("browse");
@@ -139,7 +139,7 @@ export function AssetPickerModal({
       const label = isCast
         ? browseCasts.find((c) => c.id === selectedId)?.characterName ?? selectedId
         : browseBackgrounds.find((b) => b.id === selectedId)?.name ?? selectedId;
-      onSelect(`Selected: ${label}`);
+      onSelect(`Selected: ${label}`, selectedId);
     } else if (mode === "generate" && generateDescription.trim()) {
       onSelect(`Generate: ${generateDescription.trim()}`);
     }

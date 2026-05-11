@@ -112,6 +112,7 @@ const analyzeSceneStep = createStep({
     );
 
     try {
+      emitSceneEvent(sceneId, { type: 'prose_received', agentId: 'director' });
       if (!extractSceneElementsTool.execute) {
         throw new Error('extractSceneElementsTool.execute is not defined');
       }
@@ -119,7 +120,6 @@ const analyzeSceneStep = createStep({
       if (isValidationError(toolResult)) {
         throw new Error(`Scene analysis validation error: ${toolResult.message}`);
       }
-      emitSceneEvent(sceneId, { type: 'prose_received', agentId: 'director' });
       emitSceneEvent(sceneId, { type: 'characters_identified', agentId: 'director' });
       emitSceneEvent(sceneId, { type: 'parallel_agents_started' });
       return {
@@ -361,6 +361,7 @@ const sceneWriterStep = createStep({
       const writerInputPath = path.join(await ensureScenesDir(), `${sceneId}-writer-input.txt`);
       await fs.promises.writeFile(writerInputPath, userMessage, 'utf-8');
 
+      emitSceneEvent(sceneId, { type: 'agent_started', agentId: 'scene-writer' });
       const sceneWriterOutput = await streamAgentWithLogging(
         sceneWriterAgent,
         userMessage,
@@ -414,6 +415,7 @@ const actingDirectorStep = createStep({
     const sceneWriterOutput = await fs.promises.readFile(sceneWriterOutputPath, 'utf-8');
 
     try {
+      emitSceneEvent(sceneId, { type: 'agent_started', agentId: 'acting-dir' });
       const actingReport = await streamAgentWithLogging(
         actingDirectorAgent,
         `Review this SceneScript for missing portrait variants and report them. ${sceneWriterOutput}`,

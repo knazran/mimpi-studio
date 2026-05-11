@@ -8,14 +8,15 @@ import {
   type RoomId,
   type ViewId,
   type WritersRoomAgent,
-  type WritersRoomEvent,
   type WritersRoomFeedItem,
 } from "@/lib/writers-room";
 import { AssetPickerModal } from "@/components/asset-picker-modal";
 import { CastListView } from "@/components/cast-list-view";
 import { BackgroundListView } from "@/components/background-list-view";
 import { RoomTabBar } from "@/components/room-tab-bar";
-import { useRouter } from "next/navigation";
+import { useSceneStream } from "@/hooks/use-scene-stream";
+import { useWritersRoomActions } from "@/hooks/use-writers-room-actions";
+import { useSearchParams } from "next/navigation";
 import type { CSSProperties } from "react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { Beat, SceneScript } from "@/lib/types/scene-script";
@@ -58,38 +59,21 @@ const roomTileConfig: Record<RoomId, { primary: string; secondary: string }> = {
 };
 
 export function WritersRoomInterface() {
-  const [sceneId, setSceneId] = useState<string | null>(null);
-  const [events, setEvents] = useState<WritersRoomEvent[]>([]);
+  const sceneId = useSearchParams().get("scene");
   const [script, setScript] = useState<SceneScript | null>(null);
   const [activeView, setActiveView] = useState<ViewId>("agent-studio");
   const [modalAction, setModalAction] = useState<PendingAction | null>(null);
-  const [isRestarting, setIsRestarting] = useState(false);
-  // Track action IDs that have been sent to the server to prevent double-resolves
-  // during the SSE propagation window (~500ms). A ref avoids re-renders.
-  const inflightActions = useRef(new Set<string>());
 
-  useEffect(() => {
-    setSceneId(sessionStorage.getItem("mimpi-scene-id"));
-  }, []);
+  useEffect(() => { setScript(null); }, [sceneId]);
 
-  useEffect(() => {
-    if (!sceneId) return;
-    inflightActions.current.clear();
+  const { events, setEvents, inflightActions } = useSceneStream(sceneId);
 
-    const es = new EventSource(`/api/scenes/${sceneId}/stream`);
-    es.onmessage = (e) => {
-      try {
-        const event = JSON.parse(e.data) as WritersRoomEvent;
-        setEvents((prev) => [...prev, event]);
-      } catch {
-        // Ignore malformed events
-      }
-    };
-    es.onerror = () => {
-      // Don't crash — SSE will auto-reconnect or we hit the timeout
-    };
-    return () => es.close();
-  }, [sceneId]);
+  const { resolveAction, restartWorkflow, playScene, isRestarting } = useWritersRoomActions({
+    sceneId,
+    inflightActions,
+    setEvents,
+    setScript,
+  });
 
   useEffect(() => {
     const hasRenderComplete = events.some((e) => e.type === "render_complete");
@@ -99,31 +83,6 @@ export function WritersRoomInterface() {
       .then(({ script: s }: { script: SceneScript }) => setScript(s))
       .catch((err) => console.error("Failed to fetch script:", err));
   }, [events, script, sceneId]);
-
-  const restartWorkflow = async () => {
-    const prose = sessionStorage.getItem("mimpi-prose");
-    if (!prose) return;
-    if (!window.confirm("Restart the writing process with the same prompt? All current progress will be lost.")) return;
-
-    setIsRestarting(true);
-    try {
-      const res = await fetch("/api/workflow/visual-novel-director", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prose }),
-      });
-      const { sceneId: newSceneId, runId: newRunId } = await res.json() as { sceneId: string; runId: string };
-      sessionStorage.setItem("mimpi-scene-id", newSceneId);
-      sessionStorage.setItem("mimpi-run-id", newRunId);
-      setEvents([]);
-      setScript(null);
-      setSceneId(newSceneId);
-    } catch (err) {
-      console.error("Failed to restart workflow:", err);
-    } finally {
-      setIsRestarting(false);
-    }
-  };
 
   const roomState = useMemo(
     () => reduceWritersRoomEvents(baselineWritersRoomAgents, events),
@@ -159,34 +118,13 @@ export function WritersRoomInterface() {
     setDrawerOpen(true);
   };
 
-  const resolveAction = (agent: WritersRoomAgent, resolution: string) => {
-    const action = agent.pendingAction;
-    if (!action) return;
-    if (inflightActions.current.has(action.id)) return;
-    inflightActions.current.add(action.id);
-
-    const sceneId = sessionStorage.getItem("mimpi-scene-id") ?? undefined;
-    const runId = sessionStorage.getItem("mimpi-run-id") ?? undefined;
-
+  const handleResolve = (
+    agent: WritersRoomAgent,
+    resolution: string,
+    selectedId?: string,
+  ) => {
     setModalAction(null);
-
-    // Fire-and-forget — SSE stream delivers user_action_resolved and asset_generated events
-    fetch(`/api/agents/${agent.id}/resolve`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        message: action.title,
-        resolution,
-        sceneId,
-        runId,
-        kind: action.kind,
-        actionId: action.id,
-        castId: action.castId,
-        characterName: action.characterName,
-        requiredEmotion: action.requiredEmotion,
-        sceneName: action.sceneName,
-      }),
-    }).catch((err) => console.error("resolve failed:", err));
+    resolveAction(agent, resolution, selectedId);
   };
 
   const canOpenPicker =
@@ -203,26 +141,6 @@ export function WritersRoomInterface() {
     roomState.agents.find((a) => a.id === "scene-writer")?.state === "done" &&
     (roomState.agents.find((a) => a.id === "director")?.state === "reviewing" ||
       roomState.agents.find((a) => a.id === "director")?.state === "done");
-
-  const router = useRouter();
-
-  const playScene = async () => {
-    const sceneId = sessionStorage.getItem("mimpi-scene-id");
-    if (!sceneId) return;
-    try {
-      const res = await fetch(`/api/scenes/${sceneId}/data`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const { script, registry } = (await res.json()) as {
-        script: unknown;
-        registry: unknown;
-      };
-      sessionStorage.setItem("script", JSON.stringify(script));
-      sessionStorage.setItem("registry", JSON.stringify(registry));
-      router.push("/play");
-    } catch (err) {
-      console.error("Failed to load scene for playback:", err);
-    }
-  };
 
   return (
     <div className="h-screen overflow-hidden bg-[#EDE8C8] font-sans text-[#1C2840]">
@@ -265,14 +183,16 @@ export function WritersRoomInterface() {
         agent={selectedAgent}
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
-        onResolve={resolveAction}
+        onResolve={handleResolve}
         onOpenPicker={canOpenPicker ? () => setModalAction(selectedAgent.pendingAction!) : undefined}
       />
 
       {modalAction && (
         <AssetPickerModal
           action={modalAction}
-          onSelect={(resolution) => resolveAction(selectedAgent, resolution)}
+          onSelect={(resolution, selectedId) =>
+            handleResolve(selectedAgent, resolution, selectedId)
+          }
           onClose={() => setModalAction(null)}
         />
       )}

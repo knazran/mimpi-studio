@@ -1,9 +1,14 @@
 import fs from 'fs';
 import path from 'path';
-import { readRegistry, summarizeRegistry, lookupCharacterByName } from '@/lib/registry';
+import {
+  readRegistry,
+  summarizeScopedRegistry,
+  lookupCharacterByName,
+} from '@/lib/registry';
 import { emitSceneEvent } from '@/lib/scene-events';
 import { streamAgentWithLogging } from '@/lib/agent-streaming';
 import { sceneWriterAgent } from '@/mastra/agents/scene-writer';
+import { readSelections } from '@/lib/scene-selections';
 import type { SceneScript, Beat } from '@/lib/types/scene-script';
 
 export async function validateSceneScript(sceneId: string): Promise<{
@@ -91,9 +96,19 @@ export async function rerunSceneAndValidate(
   const { prose } = JSON.parse(metaRaw) as { prose: string; sceneId: string };
 
   const registry = readRegistry();
-  const registrySummary = summarizeRegistry(registry);
+  const { selectedCasts, selectedBackgroundId } = readSelections(sceneId);
+  const castIds = Array.from(new Set(selectedCasts.map((c) => c.castId)));
+  const scopedRegistry = summarizeScopedRegistry(registry, {
+    castIds,
+    backgroundId: selectedBackgroundId,
+  });
+  const mappingLines = selectedCasts
+    .map((c) => `  "${c.proseName}" -> ${c.castId}`)
+    .join('\n');
   const userMessage = [
-    `Registry:\n${JSON.stringify(registrySummary, null, 2)}`,
+    `Scoped registry (only the assets selected for this scene):\n${JSON.stringify(scopedRegistry, null, 2)}`,
+    `Prose-name to cast-id mapping (use these ids verbatim when a beat references the prose name):\n${mappingLines || '  (no mappings)'}`,
+    `Background to stage in the opening scene beat: ${selectedBackgroundId ?? '(none — emit an unresolved background entry)'}`,
     `Prose:\n${prose}`,
   ].join('\n\n');
 

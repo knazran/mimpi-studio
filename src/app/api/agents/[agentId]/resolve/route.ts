@@ -5,133 +5,20 @@ import { actingDirectorAgent } from '@/mastra/agents/acting-director';
 import type { Agent } from '@mastra/core/agent';
 import { emitSceneEvent } from '@/lib/scene-events';
 import { streamAgentWithLogging, type GenerationResult } from '@/lib/agent-streaming';
-import { validateSceneScript, rerunSceneAndValidate } from '@/lib/scene-validation';
-import { mastra } from '@/mastra';
+import { validateSceneScript } from '@/lib/scene-validation';
+import {
+  type ResolveBody,
+  type ResolveContext,
+  getHandler,
+  toolNameToAssetType,
+} from '@/lib/resolution';
+import { appendCastSelection, setBackgroundSelection } from '@/lib/scene-selections';
 
 const agentMap: Record<string, Agent> = {
   casting: castingDirectorAgent,
   'bg-photo': backgroundPhotographerAgent,
   'acting-dir': actingDirectorAgent,
 };
-
-type ResolveBody = {
-  message: string;
-  resolution: string;
-  sceneId?: string;
-  runId?: string;
-  kind?: string;
-  castId?: string;
-  characterName?: string;
-  requiredEmotion?: string;
-  sceneName?: string;
-  actionId?: string;
-};
-
-type ResolveContext = ResolveBody & { agentId: string };
-
-type Handler = {
-  buildInstruction: (ctx: ResolveContext) => string;
-  resume?: (ctx: ResolveContext, forcePass?: boolean) => Promise<void> | void;
-};
-
-function toolNameToAssetType(toolName: string): 'portrait' | 'background' | 'portrait-variant' {
-  if (toolName === 'generate-base-portrait') return 'portrait';
-  if (toolName === 'generate-portrait-variant') return 'portrait-variant';
-  return 'background';
-}
-
-function slugifyId(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
-}
-
-function stripGeneratePrefix(resolution: string): string {
-  return resolution.replace(/^Generate:\s*/i, '');
-}
-
-async function resumeWorkflowStep(
-  ctx: ResolveContext,
-  stepId: 'castingStep' | 'backgroundStep' | 'actingDirectorStep',
-  forcePass = false,
-): Promise<void> {
-  const { sceneId, runId, agentId } = ctx;
-  if (!sceneId) return;
-
-  const resumeData = (stepId === 'castingStep' && forcePass)
-    ? { resolved: true as const, forcePass: true as const }
-    : { resolved: true as const };
-
-  if (runId) {
-    try {
-      // createRun with an existing runId reuses the in-memory run object if still alive,
-      // otherwise reconstructs it from the LibSQLStore snapshot — survives server restarts.
-      const workflow = mastra.getWorkflow('visualNovelDirectorWorkflow');
-      const run = await workflow.createRun({ runId });
-      run.resume({ step: stepId, resumeData }).catch((err: unknown) => {
-        console.error(`[resolve] resume ${stepId} failed:`, err instanceof Error ? err.message : String(err));
-      });
-      return;
-    } catch (err) {
-      console.error('[resolve] createRun failed, falling back to rerun:', err instanceof Error ? err.message : String(err));
-    }
-  }
-
-  // Fallback: no runId or createRun failed — rerun scene writer directly.
-  rerunSceneAndValidate(sceneId, agentId).catch((err: unknown) => {
-    console.error('[resolve] rerunSceneAndValidate failed:', err instanceof Error ? err.message : String(err));
-  });
-}
-
-const handlers: Record<string, Handler> = {
-  'cast-selection': {
-    buildInstruction: ({ resolution, characterName }) => {
-      const description = stripGeneratePrefix(resolution);
-      const characterId = slugifyId(characterName ?? 'character');
-      return `User approved creating a new character.
-Character name: ${characterName}
-Character ID to use: ${characterId}
-Description: ${description}
-
-Call create-character with id="${characterId}" and displayName="${characterName}", then call generate-base-portrait with characterId="${characterId}" and description="${description}".`;
-    },
-    resume: (ctx, forcePass) => resumeWorkflowStep(ctx, 'castingStep', forcePass),
-  },
-
-  'background-selection': {
-    buildInstruction: ({ resolution, sceneName }) => {
-      const description = stripGeneratePrefix(resolution);
-      return `User approved generating a new background.
-Scene: ${sceneName ?? 'scene'}
-Description: ${description}
-
-Call generate-background with description="${description}" and appropriate tags derived from the scene name and description.`;
-    },
-    resume: (ctx) => resumeWorkflowStep(ctx, 'backgroundStep'),
-  },
-
-  'variant-generation': {
-    buildInstruction: ({ castId, characterName, requiredEmotion }) => {
-      return `User approved generating a portrait variant.
-Character ID: ${castId}
-Character name: ${characterName ?? castId}
-Emotion: ${requiredEmotion}
-
-Call generate-portrait-variant now with characterId="${castId}", emotion="${requiredEmotion}", description="${characterName ?? castId} expressing ${requiredEmotion}. Maintain the established character design and art style."`;
-    },
-    resume: (ctx) => resumeWorkflowStep(ctx, 'actingDirectorStep'),
-  },
-};
-
-function getHandler(ctx: ResolveContext): Handler {
-  if (ctx.kind === 'variant-generation' && ctx.castId && ctx.requiredEmotion) {
-    return handlers['variant-generation'];
-  }
-  if (ctx.kind && handlers[ctx.kind]) {
-    return handlers[ctx.kind];
-  }
-  return {
-    buildInstruction: ({ message, resolution }) => `${message}\n\nUser decision: ${resolution}`,
-  };
-}
 
 export async function POST(
   request: NextRequest,
@@ -194,14 +81,26 @@ export async function POST(
     });
 
     for (const result of generationResults) {
+      const assetType = toolNameToAssetType(result.toolName);
       emitSceneEvent(sceneId, {
         type: 'asset_generated',
         agentId,
-        assetType: toolNameToAssetType(result.toolName),
+        assetType,
         assetId: result.assetId,
         filePath: result.filePath,
         message: result.message,
       });
+
+      // Stamp the persisted selections so scene-writer (and rerunSceneAndValidate)
+      // sees the asset the agent just generated.
+      if (assetType === 'portrait' && body.characterName && result.assetId) {
+        appendCastSelection(sceneId, {
+          proseName: body.characterName,
+          castId: result.assetId,
+        });
+      } else if (assetType === 'background' && result.assetId) {
+        setBackgroundSelection(sceneId, result.assetId);
+      }
     }
 
     if (handler.resume) {

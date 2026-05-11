@@ -125,6 +125,7 @@ export type WritersRoomEvent =
       actionId?: string;
       resolution: string;
     }
+  | { type: "agent_started";          agentId: string }
   | { type: "agent_log_chunk";       agentId: string; chunk: string }
   | { type: "agent_tool_call";       agentId: string; toolName: string; input: string }
   | { type: "agent_tool_result";     agentId: string; toolName: string; result: string }
@@ -513,6 +514,16 @@ export function reduceWritersRoomEvents(
         message: `${agent.displayName}: ${event.message}`,
         timestamp: ts,
       });
+      return;
+    }
+
+    if (event.type === "agent_started") {
+      const agent = agents.find((a) => a.id === event.agentId);
+      if (!agent) return;
+      agent.state = "working";
+      agent.message = "Working on it…";
+      agent.lastUpdated = ts;
+      agent.eventTrail.push("Started");
       return;
     }
 

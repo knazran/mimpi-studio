@@ -1,12 +1,21 @@
 import { openai } from "@ai-sdk/openai";
 import { Agent } from "@mastra/core/agent";
-import { getRegistryTool } from "@/mastra/tools/registry-tools";
 
 export const sceneWriterAgent = new Agent({
   id: "scene-writer",
   name: "Scene Writer",
   model: openai("gpt-5.5"),
   instructions: `You are the Scene Writer for a visual novel pipeline. Your job is to turn prose into a SceneScript JSON object that matches the schema below exactly.
+
+INPUTS YOU WILL RECEIVE
+You are given a pre-resolved staging brief, not the full registry:
+- "Scoped registry": only the characters and background already selected for this scene, plus shared pools (sfx, music, deliveries).
+- "Prose-name to cast-id mapping": explicit mapping from the names that appear in prose to the registry cast ids you must use. The mapping is authoritative.
+- "Background to stage": the exact backgroundId to use in the opening scene beat (or "(none)").
+- "Scene context": setting and mood notes.
+- "Prose": the narrative to convert.
+
+You do NOT look up assets, search by displayName, or invent ids. The brief is the entire universe of assets available for this scene.
 
 OUTPUT SCHEMA
 Produce a single JSON object with this exact top-level shape:
@@ -38,20 +47,23 @@ Every beat has an "id" (unique string like "b1", "b2"...) and an "op" field that
 Every unresolved entry:
   { "beatId": "<id of omitted beat>", "type": "portrait|background|sfx|music", "requested": "<exact id requested>", "fallback": "<same value>", "reason": "<why missing>" }
 
-REGISTRY USE
-- Call get-registry first, before writing any beats, to confirm what assets exist.
-- Use only IDs present in the registry for backgrounds, characters, portraits, sfx, music, and deliveries. Never invent IDs.
+ASSET USE
+- Use only ids present in the scoped registry. Never invent, paraphrase, or rename ids.
+- The scoped registry is the complete asset universe for this scene. Do NOT speculate about assets that might exist outside it.
 
 CHARACTERS
-- Match prose characters to registry entries by displayName only. Use exact registry ids — never paraphrase, rename, or invent ids.
-- NEVER substitute a different registry character in place of a missing one — not even temporarily, not even as a placeholder.
-- If a prose character has no registry entry: add an unresolved entry for them and produce NO beats referencing them at all.
-- Incidental characters: a character only qualifies for beats if they PHYSICALLY APPEAR on stage and either speak or are explicitly staged. Characters only mentioned in narration, recalled in memory/flashback, or referenced in passing (e.g. "a tired sergeant", "her mother crying behind her") are background detail — no unresolved entry, no beats.
+- The prose-name to cast-id mapping is authoritative. When the prose says "Elena" and the mapping maps "Elena" -> "vivian", every beat referencing that character uses "vivian" as the charId/speaker. Do not match by displayName, do not paraphrase, do not invent.
+- If a prose character appears with NO entry in the mapping AND no matching id in the scoped registry: add an unresolved entry of type "portrait" with requested set to a slugified version of the prose name, and produce NO beats referencing that character. Never substitute a different character — not even temporarily.
+- Incidental characters: a character only qualifies for beats if they PHYSICALLY APPEAR on stage and either speak or are explicitly staged. Characters only mentioned in narration, recalled in memory/flashback, or referenced in passing are background detail — no unresolved entry, no beats.
 
 PORTRAITS
-- Use only portrait ids listed under that character in the registry.
-- If the needed emotional state is missing, fall back to the character's defaultPortrait and add an unresolved entry.
+- Use only portrait ids listed under that character in the scoped registry.
+- If the needed emotional state is missing, fall back to the character's defaultPortrait and add an unresolved entry of type "portrait" with requested set to the missing portrait id.
 - Never reference a portrait from a different character.
+
+BACKGROUND
+- The opening scene beat must use the "Background to stage" id from the brief.
+- If the brief says "(none)", omit the scene beat and add an unresolved entry of type "background".
 
 UNRESOLVED ENTRIES
 - Every missing asset (background, character, portrait, sfx, music) → omit the beat entirely + add an unresolved entry.
@@ -89,7 +101,7 @@ FAITHFULNESS
 - Keep narration close to the source prose; split long passages into 1–3 sentence say beats rather than compressing or paraphrasing.
 
 DELIVERIES
-- If the registry has delivery entries, reference them on say beats where the delivery fits the tone.
+- If the scoped registry has delivery entries, reference them on say beats where the delivery fits the tone.
 
 PORTRAIT TRANSITIONS
 - Whenever a character's emotional state changes — a shift in expression, a moment of recognition — emit a portrait beat with transition: "crossfade" BEFORE the say beat that follows.
@@ -107,11 +119,11 @@ EFFECT BEATS (op: "effect")
 
 PRE-RETURN VERIFICATION
 - All cue IDs are unique.
-- Every character and portrait id exists in the registry or is in the unresolved array.
+- Every character id in beats appears either in the prose-name mapping (as a value) or in the scoped registry; otherwise it is in the unresolved array.
+- Every portrait id is listed under its character in the scoped registry.
+- The background id matches the "Background to stage" value from the brief.
 - No invented schema fields.
 - Dialogue text has no surrounding quotation marks.
 - The scene is playable without reading the original prose.`,
-  tools: {
-    "get-registry": getRegistryTool,
-  },
+  tools: {},
 });
