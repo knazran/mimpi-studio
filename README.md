@@ -1,5 +1,7 @@
 # Mimpi Studio
 
+<img width="1536" height="1024" alt="Mimpi Studio banner" src="https://github.com/user-attachments/assets/b5d3cf2e-7e49-40c1-8463-e6db23fcd150" />
+
 **Prose in. Playable visual novel out.**
 
 Mimpi Studio is your AI production house. Drop in a paragraph of story and a crew of specialist agents — Casting Director, Background Photographer, Scene Writer, Acting Director — gets to work. They cast your characters, scout the backgrounds, write every beat, direct the performances, and hand you a fully validated `SceneScript` ready to play.
