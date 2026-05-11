@@ -3,7 +3,7 @@ import { z } from 'zod';
 import fs from 'fs';
 import path from 'path';
 import type { PortraitAsset, CharacterAsset } from '@/lib/types/scene-script';
-import { upsertPortrait, upsertCharacter, readRegistry, writeRegistry } from '@/lib/registry';
+import { upsertPortrait, upsertCharacter, readRegistry } from '@/lib/registry';
 import { generateWithOpenAI, stripBackground, baseModelPrompt } from '@/lib/image-generation';
 
 export const generateBasePortraitTool = createTool({
@@ -35,24 +35,19 @@ export const generateBasePortraitTool = createTool({
       description: input.description,
     };
 
-    const registry = readRegistry();
-    if (!registry.characters[input.characterId]) {
-      const character: CharacterAsset = {
+    // Create the character if it doesn't exist yet, then add the portrait as default.
+    // Each upsert reads a fresh registry inside the mutex, so concurrent runs can't
+    // overwrite each other's changes even across the async image-generation gap above.
+    const existingRegistry = readRegistry();
+    if (!existingRegistry.characters[input.characterId]) {
+      await upsertCharacter({
         id: input.characterId,
         displayName: input.characterId,
         portraits: {},
         defaultPortrait: `${input.characterId}_base`,
-      };
-      upsertCharacter(character);
+      });
     }
-
-    upsertPortrait(input.characterId, portrait);
-
-    const currentRegistry = readRegistry();
-    if (currentRegistry.characters[input.characterId]) {
-      currentRegistry.characters[input.characterId].defaultPortrait = portrait.id;
-      writeRegistry(currentRegistry);
-    }
+    await upsertPortrait(input.characterId, portrait, { setAsDefault: true });
 
     return {
       portrait,

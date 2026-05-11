@@ -47,7 +47,7 @@ export const createCharacterTool = createTool({
       portraits: {},
       defaultPortrait: '',
     };
-    upsertCharacter(character);
+    await upsertCharacter(character);
     return { character };
   },
 });

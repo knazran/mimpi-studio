@@ -61,16 +61,15 @@ export const generatePortraitVariantTool = createTool({
 
     const registry = readRegistry();
     if (!registry.characters[input.characterId]) {
-      const character: CharacterAsset = {
+      await upsertCharacter({
         id: input.characterId,
         displayName: input.characterId,
         portraits: {},
         defaultPortrait: `${input.characterId}_base`,
-      };
-      upsertCharacter(character);
+      });
     }
 
-    upsertPortrait(input.characterId, portrait);
+    await upsertPortrait(input.characterId, portrait);
 
     return {
       portrait,

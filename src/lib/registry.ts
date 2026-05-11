@@ -9,6 +9,20 @@ import type {
 
 const REGISTRY_PATH = path.join(process.cwd(), 'public', 'data', 'registry.json');
 
+// Serializes all read-modify-write cycles so concurrent calls cannot interleave
+// their reads and writes even across async boundaries (e.g. image generation).
+let _writeLock: Promise<void> = Promise.resolve();
+
+function withRegistryLock<T>(fn: () => T): Promise<T> {
+  const result: Promise<T> = _writeLock.then(fn);
+  // Always advance the lock even on rejection so later writers are never deadlocked.
+  _writeLock = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
+
 const REQUIRED_OBJECT_KEYS = ['backgrounds', 'characters', 'sfx', 'music', 'deliveries'] as const;
 
 function createEmptyRegistry(): Registry {
@@ -116,16 +130,74 @@ export function lookupPortrait(
   return character.portraits[portraitId] ?? null;
 }
 
-export function upsertCharacter(asset: CharacterAsset): void {
-  const registry = readRegistry();
-  registry.characters[asset.id] = asset;
-  writeRegistry(registry);
+export async function upsertCharacter(asset: CharacterAsset): Promise<void> {
+  return withRegistryLock(() => {
+    const registry = readRegistry();
+    registry.characters[asset.id] = asset;
+    writeRegistry(registry);
+  });
 }
 
-export function upsertBackground(asset: BackgroundAsset): void {
-  const registry = readRegistry();
-  registry.backgrounds[asset.id] = asset;
-  writeRegistry(registry);
+export async function upsertBackground(asset: BackgroundAsset): Promise<void> {
+  return withRegistryLock(() => {
+    const registry = readRegistry();
+    registry.backgrounds[asset.id] = asset;
+    writeRegistry(registry);
+  });
+}
+
+export function summarizeScopedRegistry(
+  registry: Registry,
+  scope: { castIds: string[]; backgroundId: string | null },
+) {
+  const scopedCharacters = scope.castIds
+    .map((id) => registry.characters[id])
+    .filter((c): c is CharacterAsset => Boolean(c))
+    .map((c) => ({
+      id: c.id,
+      displayName: c.displayName,
+      defaultPortrait: c.defaultPortrait,
+      portraits: Object.values(c.portraits).map((p) => ({
+        id: p.id,
+        tags: p.tags,
+        description: p.description,
+      })),
+    }));
+
+  const scopedBackground = scope.backgroundId
+    ? registry.backgrounds[scope.backgroundId]
+    : null;
+  const backgrounds = scopedBackground
+    ? [
+        {
+          id: scopedBackground.id,
+          tags: scopedBackground.tags,
+          description: scopedBackground.description,
+          variants: scopedBackground.variants ? Object.keys(scopedBackground.variants) : [],
+        },
+      ]
+    : [];
+
+  return {
+    version: registry.version,
+    project: registry.project,
+    backgrounds,
+    characters: scopedCharacters,
+    sfx: Object.values(registry.sfx).map((s) => ({
+      id: s.id,
+      tags: s.tags,
+      defaultDuration: s.defaultDuration,
+    })),
+    music: Object.values(registry.music).map((m) => ({
+      id: m.id,
+      tags: m.tags,
+      loop: m.loop,
+    })),
+    deliveries: Object.values(registry.deliveries).map((d) => ({
+      id: d.id,
+      description: d.description,
+    })),
+  };
 }
 
 export function summarizeRegistry(registry: Registry) {
@@ -165,12 +237,21 @@ export function summarizeRegistry(registry: Registry) {
   };
 }
 
-export function upsertPortrait(characterId: string, portrait: PortraitAsset): void {
-  const registry = readRegistry();
-  const character = registry.characters[characterId];
-  if (!character) {
-    throw new Error(`Character "${characterId}" not found in registry`);
-  }
-  character.portraits[portrait.id] = portrait;
-  writeRegistry(registry);
+export async function upsertPortrait(
+  characterId: string,
+  portrait: PortraitAsset,
+  options?: { setAsDefault?: boolean },
+): Promise<void> {
+  return withRegistryLock(() => {
+    const registry = readRegistry();
+    const character = registry.characters[characterId];
+    if (!character) {
+      throw new Error(`[registry] character "${characterId}" not found`);
+    }
+    character.portraits[portrait.id] = portrait;
+    if (options?.setAsDefault) {
+      character.defaultPortrait = portrait.id;
+    }
+    writeRegistry(registry);
+  });
 }
