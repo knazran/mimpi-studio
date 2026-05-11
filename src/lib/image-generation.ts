@@ -1,6 +1,7 @@
 import { generateImage } from 'ai';
 import { openai } from '@ai-sdk/openai';
 import { removeBackground } from '@imgly/background-removal-node';
+import { withRetry } from '@/lib/retry';
 
 const imageModel = 'gpt-image-2';
 
@@ -24,19 +25,22 @@ export type GeneratedImageBytes = {
 export async function generateWithOpenAI(
   request: NormalizedRequestImageAssetInput
 ): Promise<GeneratedImageBytes> {
-  const result = await generateImage({
-    model: openai.image(imageModel),
-    prompt: request.referenceImageBytes
-      ? { images: [request.referenceImageBytes], text: request.prompt }
-      : request.prompt,
-    size: request.size,
-    providerOptions: {
-      openai: {
-        quality: request.quality,
-        output_format: request.format,
+  const result = await withRetry(
+    () => generateImage({
+      model: openai.image(imageModel),
+      prompt: request.referenceImageBytes
+        ? { images: [request.referenceImageBytes], text: request.prompt }
+        : request.prompt,
+      size: request.size,
+      providerOptions: {
+        openai: {
+          quality: request.quality,
+          output_format: request.format,
+        },
       },
-    },
-  });
+    }),
+    { attempts: 3, baseDelayMs: 2000, label: 'image-generation' },
+  );
 
   return {
     bytes: result.image.uint8Array,

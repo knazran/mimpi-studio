@@ -1,4 +1,5 @@
 import { emitSceneEvent } from '@/lib/scene-events';
+import { withRetry } from '@/lib/retry';
 
 export type GenerationResult = {
   toolName: string;
@@ -21,7 +22,11 @@ export async function streamAgentWithLogging(
   agentId: string,
   onGenerationResult?: (result: GenerationResult) => void,
 ): Promise<string> {
-  const output = await agent.stream(message);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const output = await withRetry<any>(
+    () => agent.stream(message),
+    { attempts: 3, baseDelayMs: 1000, label: `agent:${agentId}` },
+  );
   let fullText = '';
   let chunkBuffer = '';
   let lastFlush = Date.now();
