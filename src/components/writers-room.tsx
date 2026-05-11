@@ -18,6 +18,7 @@ import { RoomTabBar } from "@/components/room-tab-bar";
 import { useRouter } from "next/navigation";
 import type { CSSProperties } from "react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
+import type { Beat, SceneScript } from "@/lib/types/scene-script";
 
 const stateLabels: Record<WritersRoomAgent["state"], string> = {
   idle: "Idle",
@@ -59,6 +60,7 @@ const roomTileConfig: Record<RoomId, { primary: string; secondary: string }> = {
 export function WritersRoomInterface() {
   const [sceneId, setSceneId] = useState<string | null>(null);
   const [events, setEvents] = useState<WritersRoomEvent[]>([]);
+  const [script, setScript] = useState<SceneScript | null>(null);
   const [activeView, setActiveView] = useState<ViewId>("agent-studio");
   const [modalAction, setModalAction] = useState<PendingAction | null>(null);
   const [isRestarting, setIsRestarting] = useState(false);
@@ -89,6 +91,15 @@ export function WritersRoomInterface() {
     return () => es.close();
   }, [sceneId]);
 
+  useEffect(() => {
+    const hasRenderComplete = events.some((e) => e.type === "render_complete");
+    if (!hasRenderComplete || script !== null || !sceneId) return;
+    fetch(`/api/scenes/${sceneId}/data`)
+      .then((r) => r.json())
+      .then(({ script: s }: { script: SceneScript }) => setScript(s))
+      .catch((err) => console.error("Failed to fetch script:", err));
+  }, [events, script, sceneId]);
+
   const restartWorkflow = async () => {
     const prose = sessionStorage.getItem("mimpi-prose");
     if (!prose) return;
@@ -105,6 +116,7 @@ export function WritersRoomInterface() {
       sessionStorage.setItem("mimpi-scene-id", newSceneId);
       sessionStorage.setItem("mimpi-run-id", newRunId);
       setEvents([]);
+      setScript(null);
       setSceneId(newSceneId);
     } catch (err) {
       console.error("Failed to restart workflow:", err);
@@ -225,24 +237,27 @@ export function WritersRoomInterface() {
       <div className="grid h-full grid-cols-1 gap-3 px-3 py-3 lg:grid-cols-[360px_1fr]">
         <LiveFeed feed={roomState.feed} canPlay={canPlay} onPlay={playScene} sceneCheckIssues={roomState.sceneCheckIssues} />
 
-        <div className="flex min-h-0 flex-1 flex-col">
-          <RoomTabBar
-            activeRoom={activeView}
-            agents={roomState.agents}
-            onRoomChange={handleViewChange}
-          />
-          {activeView === "cast-list" ? (
-            <CastListView refreshKey={assetCount} />
-          ) : activeView === "background-list" ? (
-            <BackgroundListView refreshKey={assetCount} />
-          ) : (
-            <RoomCanvas
-              roomId="agent-studio"
+        <div className="flex min-h-0 flex-1 flex-col gap-3">
+          <div className="flex shrink-0 flex-col">
+            <RoomTabBar
+              activeRoom={activeView}
               agents={roomState.agents}
-              selectedAgentId={selectedAgent.id}
-              onSelect={handleAgentSelect}
+              onRoomChange={handleViewChange}
             />
-          )}
+            {activeView === "cast-list" ? (
+              <CastListView refreshKey={assetCount} />
+            ) : activeView === "background-list" ? (
+              <BackgroundListView refreshKey={assetCount} />
+            ) : (
+              <RoomCanvas
+                roomId="agent-studio"
+                agents={roomState.agents}
+                selectedAgentId={selectedAgent.id}
+                onSelect={handleAgentSelect}
+              />
+            )}
+          </div>
+          {script && <SceneBeatsPanel script={script} />}
         </div>
       </div>
 
@@ -917,6 +932,83 @@ function LogEntryRow({ entry }: { entry: LogEntry }) {
   return (
     <div className="mb-1 whitespace-pre-wrap text-[#E8E8E8]">
       {entry.text}
+    </div>
+  );
+}
+
+// === Scene Beats Panel ===
+
+const beatOpColor: Record<Beat["op"], string> = {
+  scene:    "#1863A0",
+  enter:    "#1C6A30",
+  exit:     "#B81828",
+  portrait: "#947210",
+  say:      "#A06010",
+  sfx:      "#1C3A2A",
+  music:    "#6B3FA0",
+  hold:     "#555555",
+  effect:   "#6B3FA0",
+};
+
+function beatSummary(beat: Beat): string {
+  switch (beat.op) {
+    case "scene":    return `bg: ${beat.bg}${beat.transition ? ` · ${beat.transition}` : ""}`;
+    case "enter":    return `${beat.char} → ${beat.slot} (${beat.portrait})`;
+    case "exit":     return `${beat.char} ←`;
+    case "portrait": return `${beat.char} → ${beat.portrait}`;
+    case "say":      return beat.text.length > 72 ? `"${beat.text.slice(0, 72)}…"` : `"${beat.text}"`;
+    case "sfx":      return beat.sound;
+    case "music":    return beat.track ?? "stop";
+    case "hold":     return String(beat.duration);
+    case "effect":   return beat.kind;
+  }
+}
+
+function SceneBeatsPanel({ script }: { script: SceneScript }) {
+  const [expanded, setExpanded] = useState(false);
+
+  return (
+    <div className={`pixel-panel flex flex-col overflow-hidden${expanded ? " min-h-0 flex-1" : " shrink-0"}`}>
+      <button
+        onClick={() => setExpanded((e) => !e)}
+        className="flex w-full shrink-0 items-center justify-between px-4 py-3 text-left hover:bg-[#1C2840]/5"
+      >
+        <p className="font-heading text-[8px] uppercase tracking-[0.2em] text-[#1C3A2A]">
+          Scene Beats
+        </p>
+        <div className="flex items-center gap-3">
+          <span className="font-heading text-[8px] text-[#1C2840]/50">
+            {script.beats.length} beats
+          </span>
+          <span className="font-heading text-[8px] text-[#1C2840]">
+            {expanded ? "▲" : "▼"}
+          </span>
+        </div>
+      </button>
+
+      {expanded && (
+        <ol className="pixel-scroll min-h-0 flex-1 overflow-y-auto border-t-2 border-[#1C2840]">
+          {script.beats.map((beat, i) => (
+            <li
+              key={beat.id}
+              className="flex items-center gap-3 border-b-2 border-[#1C2840]/20 px-4 py-2"
+            >
+              <span className="w-5 shrink-0 font-heading text-[8px] text-[#1C2840]/40">
+                {String(i + 1).padStart(2, "0")}
+              </span>
+              <span
+                className="pixel-badge shrink-0 text-[10px]"
+                style={{ color: beatOpColor[beat.op], borderColor: beatOpColor[beat.op] }}
+              >
+                {beat.op}
+              </span>
+              <span className="truncate text-[13px] text-[#1C2840]/70">
+                {beatSummary(beat)}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
     </div>
   );
 }

@@ -5,7 +5,7 @@ import { getRegistryTool } from "@/mastra/tools/registry-tools";
 export const sceneWriterAgent = new Agent({
   id: "scene-writer",
   name: "Scene Writer",
-  model: openai("gpt-5.4-mini"),
+  model: openai("gpt-5.5"),
   instructions: `You are the Scene Writer for a visual novel pipeline. Your job is to turn prose into a SceneScript JSON object that matches the schema below exactly.
 
 OUTPUT SCHEMA

@@ -272,7 +272,7 @@ const sceneWriterStep = createStep({
     }),
   }),
   outputSchema: z.object({
-    sceneWriterOutput: z.string(),
+    sceneWriterOutputPath: z.string(),
   }),
   execute: async ({ inputData }) => {
     const { prose, sceneId, characters, setting, mood } = inputData.castingStep;
@@ -290,12 +290,15 @@ const sceneWriterStep = createStep({
         sceneId,
         'scene-writer',
       );
+      const scenesDir = await ensureScenesDir();
+      const sceneWriterOutputPath = path.join(scenesDir, `${sceneId}-writer-output.txt`);
+      await fs.promises.writeFile(sceneWriterOutputPath, sceneWriterOutput, 'utf-8');
       try {
         emitSceneEvent(sceneId, { type: 'scene_spec_produced', agentId: 'scene-writer' });
       } catch {
         // Non-fatal
       }
-      return { sceneWriterOutput };
+      return { sceneWriterOutputPath };
     } catch (err) {
       throw new Error(`[scene-writer-step] ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -308,13 +311,13 @@ const sceneWriterStep = createStep({
 const actingDirectorStep = createStep({
   id: 'actingDirectorStep',
   inputSchema: z.object({
-    sceneWriterOutput: z.string(),
+    sceneWriterOutputPath: z.string(),
     sceneWriterError: z.string().optional(),
   }),
   outputSchema: z.object({
     actingReport: z.string(),
     actingError: z.string().optional(),
-    sceneWriterOutput: z.string(),
+    sceneWriterOutputPath: z.string(),
   }),
   suspendSchema: z.object({
     characterId: z.string(),
@@ -323,13 +326,15 @@ const actingDirectorStep = createStep({
   }),
   resumeSchema: z.object({ resolved: z.literal(true) }),
   execute: async ({ inputData, suspend, resumeData, getInitData }) => {
-    const { sceneWriterOutput } = inputData;
+    const { sceneWriterOutputPath } = inputData;
     const { sceneId } = getInitData<WorkflowInput>();
 
     // On resume: user just generated the variant — pass through to sceneCheckStep.
     if (resumeData?.resolved) {
-      return { actingReport: 'Variant confirmed.', sceneWriterOutput };
+      return { actingReport: 'Variant confirmed.', sceneWriterOutputPath };
     }
+
+    const sceneWriterOutput = await fs.promises.readFile(sceneWriterOutputPath, 'utf-8');
 
     try {
       const actingReport = await streamAgentWithLogging(
@@ -370,7 +375,7 @@ const actingDirectorStep = createStep({
         // Non-fatal — if parsing fails, continue to sceneCheckStep
       }
 
-      return { actingReport, sceneWriterOutput };
+      return { actingReport, sceneWriterOutputPath };
     } catch (err) {
       throw new Error(`[acting-director-step] ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -385,7 +390,7 @@ const sceneCheckStep = createStep({
   inputSchema: z.object({
     actingReport: z.string(),
     actingError: z.string().optional(),
-    sceneWriterOutput: z.string(),
+    sceneWriterOutputPath: z.string(),
   }),
   outputSchema: z.object({
     status: z.enum(['scene_check_passes', 'scene_check_issues']),
@@ -394,7 +399,7 @@ const sceneCheckStep = createStep({
     parseError: z.string().optional(),
   }),
   execute: async ({ inputData, getInitData }) => {
-    const { sceneWriterOutput } = inputData;
+    const sceneWriterOutput = await fs.promises.readFile(inputData.sceneWriterOutputPath, 'utf-8');
 
     if (!sceneWriterOutput || sceneWriterOutput.trim() === '') {
       return {

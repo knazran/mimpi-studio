@@ -22,7 +22,7 @@ export const extractSceneElementsTool = createTool({
   }),
   execute: async (input) => {
     const response = await getOpenAI().chat.completions.create({
-      model: 'gpt-5.4-mini',
+      model: 'gpt-5.5',
       messages: [
         {
           role: 'system',
