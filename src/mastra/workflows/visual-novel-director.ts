@@ -20,10 +20,21 @@ import { castingDirectorAgent } from '@/mastra/agents/casting-director';
 import { backgroundPhotographerAgent } from '@/mastra/agents/background-photographer';
 import { sceneWriterAgent } from '@/mastra/agents/scene-writer';
 import { actingDirectorAgent } from '@/mastra/agents/acting-director';
-import { readRegistry, summarizeRegistry, lookupCharacterByName } from '@/lib/registry';
+import {
+  readRegistry,
+  summarizeScopedRegistry,
+  lookupCharacterByName,
+  lookupBackgroundByTags,
+} from '@/lib/registry';
 import { emitSceneEvent } from '@/lib/scene-events';
 import { streamAgentWithLogging } from '@/lib/agent-streaming';
 import { validateSceneScript } from '@/lib/scene-validation';
+import {
+  readSelections,
+  appendCastSelection,
+  setBackgroundSelection,
+  type CastSelection,
+} from '@/lib/scene-selections';
 import type { SceneScript } from '@/lib/types/scene-script';
 
 // ---------------------------------------------------------------------------
@@ -148,6 +159,11 @@ const analyzePassthroughSchema = z.object({
   summary: z.string(),
 });
 
+const castSelectionSchema = z.object({
+  proseName: z.string(),
+  castId: z.string(),
+});
+
 const castingStep = createStep({
   id: 'castingStep',
   inputSchema: analyzePassthroughSchema,
@@ -159,12 +175,23 @@ const castingStep = createStep({
     setting: z.string(),
     mood: z.string(),
     summary: z.string(),
+    selectedCasts: z.array(castSelectionSchema),
   }),
   suspendSchema: z.object({ missingCharacters: z.array(z.string()) }),
-  resumeSchema: z.object({ resolved: z.literal(true), forcePass: z.boolean().optional() }),
+  resumeSchema: z.object({
+    resolved: z.literal(true),
+    forcePass: z.boolean().optional(),
+    selectedCast: castSelectionSchema.optional(),
+  }),
   execute: async ({ inputData, suspend, resumeData }) => {
     const { sceneId, characters, prose, setting, mood, summary } = inputData;
-    const passthrough = { prose, sceneId, characters, setting, mood, summary };
+
+    // On resume with a selection, ensure it's stamped to the sidecar.
+    // The resolve route already does this, but doing it again here keeps the
+    // workflow self-contained for any caller (e.g. direct Mastra resume).
+    if (resumeData?.selectedCast) {
+      appendCastSelection(sceneId, resumeData.selectedCast);
+    }
 
     // Skip the name check when forcePass is set — the user explicitly picked an
     // existing character, so we trust them and let the scene writer reconcile names.
@@ -185,6 +212,22 @@ const castingStep = createStep({
         return suspend({ missingCharacters: missing });
       }
     }
+
+    // For every prose character that resolves to a registry entry on its own
+    // (happy path or after a generation/selection round), record the mapping.
+    try {
+      for (const char of characters) {
+        const matched = lookupCharacterByName(char);
+        if (matched) {
+          appendCastSelection(sceneId, { proseName: char, castId: matched.id });
+        }
+      }
+    } catch {
+      // Registry unavailable — sidecar will be incomplete; scene-writer will still get whatever was persisted.
+    }
+
+    const selectedCasts: CastSelection[] = readSelections(sceneId).selectedCasts;
+    const passthrough = { prose, sceneId, characters, setting, mood, summary, selectedCasts };
 
     // All characters confirmed (or user force-passed after manual selection).
     if (resumeData?.resolved) {
@@ -220,9 +263,17 @@ const backgroundStep = createStep({
     backgroundReport: z.string(),
   }),
   suspendSchema: z.object({ missingSetting: z.string() }),
-  resumeSchema: z.object({ resolved: z.literal(true) }),
+  resumeSchema: z.object({
+    resolved: z.literal(true),
+    selectedBackground: z.object({ backgroundId: z.string() }).optional(),
+  }),
   execute: async ({ inputData, suspend, resumeData }) => {
     const { sceneId, setting, mood } = inputData;
+
+    // On resume with a selection, ensure it's stamped to the sidecar.
+    if (resumeData?.selectedBackground?.backgroundId) {
+      setBackgroundSelection(sceneId, resumeData.selectedBackground.backgroundId);
+    }
 
     // On resume: asset was just generated — skip re-running the agent.
     // The scene writer will read the updated registry and find the new background.
@@ -246,6 +297,17 @@ const backgroundStep = createStep({
       return suspend({ missingSetting: setting });
     }
 
+    // Happy path: agent says there's a match. Re-run the same lookup so the
+    // workflow records the concrete id, not just the natural-language report.
+    try {
+      const matched = lookupBackgroundByTags([setting, mood]);
+      if (matched) {
+        setBackgroundSelection(sceneId, matched.id);
+      }
+    } catch {
+      // Registry unavailable — selection sidecar will be empty; sceneWriterStep guards against this.
+    }
+
     return { backgroundReport };
   },
 });
@@ -266,6 +328,7 @@ const sceneWriterStep = createStep({
       setting: z.string(),
       mood: z.string(),
       summary: z.string(),
+      selectedCasts: z.array(castSelectionSchema),
     }),
     backgroundStep: z.object({
       backgroundReport: z.string(),
@@ -275,15 +338,29 @@ const sceneWriterStep = createStep({
     sceneWriterOutputPath: z.string(),
   }),
   execute: async ({ inputData }) => {
-    const { prose, sceneId, characters, setting, mood } = inputData.castingStep;
+    const { prose, sceneId, setting, mood, selectedCasts } = inputData.castingStep;
     try {
       const registry = readRegistry();
-      const registrySummary = summarizeRegistry(registry);
+      const { selectedBackgroundId } = readSelections(sceneId);
+      const castIds = Array.from(new Set(selectedCasts.map((c) => c.castId)));
+      const scopedRegistry = summarizeScopedRegistry(registry, {
+        castIds,
+        backgroundId: selectedBackgroundId,
+      });
+      const mappingLines = selectedCasts
+        .map((c) => `  "${c.proseName}" -> ${c.castId}`)
+        .join('\n');
       const userMessage = [
-        `Registry:\n${JSON.stringify(registrySummary, null, 2)}`,
-        `Context notes:\nCharacters: ${characters.join(', ')}. Setting: ${setting}. Mood: ${mood}.`,
+        `Scoped registry (only the assets selected for this scene):\n${JSON.stringify(scopedRegistry, null, 2)}`,
+        `Prose-name to cast-id mapping (use these ids verbatim when a beat references the prose name):\n${mappingLines || '  (no mappings)'}`,
+        `Background to stage in the opening scene beat: ${selectedBackgroundId ?? '(none — emit an unresolved background entry)'}`,
+        `Scene context: Setting "${setting}", mood "${mood}".`,
         `Prose:\n${prose}`,
       ].join('\n\n');
+      // Save the full writer prompt so sceneCheckStep can re-use it for repair attempts.
+      const writerInputPath = path.join(await ensureScenesDir(), `${sceneId}-writer-input.txt`);
+      await fs.promises.writeFile(writerInputPath, userMessage, 'utf-8');
+
       const sceneWriterOutput = await streamAgentWithLogging(
         sceneWriterAgent,
         userMessage,
@@ -436,7 +513,51 @@ const sceneCheckStep = createStep({
     const metaPath = path.join(scenesDir, `${sceneId}.meta.json`);
     await fs.promises.writeFile(metaPath, JSON.stringify({ prose, sceneId }, null, 2), 'utf-8');
 
-    return await validateSceneScript(sceneId);
+    let validation = await validateSceneScript(sceneId);
+
+    // Up to 2 repair attempts: re-run scene writer with the validation errors as context.
+    for (let attempt = 0; attempt < 2 && validation.status === 'scene_check_issues'; attempt++) {
+      const writerInputPath = path.join(scenesDir, `${sceneId}-writer-input.txt`);
+      let originalInput: string;
+      try {
+        originalInput = await fs.promises.readFile(writerInputPath, 'utf-8');
+      } catch {
+        break; // Sidecar missing — cannot repair without original context.
+      }
+
+      const repairMessage = [
+        originalInput,
+        '',
+        `Your previous output had ${validation.issues.length} validation error(s). Output a corrected SceneScript JSON that fixes all of them:`,
+        ...validation.issues.map((issue) => `- ${issue}`),
+      ].join('\n');
+
+      emitSceneEvent(sceneId, {
+        type: 'agent_log_chunk',
+        agentId: 'scene-writer',
+        chunk: `[scene-check repair ${attempt + 1}/2] fixing ${validation.issues.length} issue(s)`,
+      });
+
+      const repairedText = await streamAgentWithLogging(
+        sceneWriterAgent,
+        repairMessage,
+        sceneId,
+        'scene-writer',
+      );
+
+      const { script: repairedScript } = parseSceneScript(repairedText);
+      if (repairedScript) {
+        await fs.promises.writeFile(
+          scenePath,
+          JSON.stringify({ ...repairedScript, sceneId }, null, 2),
+          'utf-8',
+        );
+      }
+
+      validation = await validateSceneScript(sceneId);
+    }
+
+    return validation;
   },
 });
 
