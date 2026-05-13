@@ -34,7 +34,7 @@ export const initialState: EngineState = {
 // ── Actions ───────────────────────────────────────────────────────────────────
 
 type Action =
-  | { type: 'AUTO_ADVANCE'; beats: Beat[]; registry: Registry }
+  | { type: 'AUTO_ADVANCE'; beats: Beat[]; registry: Registry; script: SceneScript }
   | { type: 'CLEAR_GATE' }
   | { type: 'CLEAR_EFFECT' };
 
@@ -48,7 +48,7 @@ export function engineReducer(state: EngineState, action: Action): EngineState {
       if (state.waitingForClick) return state;
       const nextIndex = state.beatIndex + 1;
       if (nextIndex >= action.beats.length) return { ...state, done: true };
-      return applyBeat(state, action.beats[nextIndex], action.registry, nextIndex);
+      return applyBeat(state, action.beats[nextIndex], action.registry, action.script, nextIndex);
     }
     case 'CLEAR_GATE':
       return { ...state, waitingForClick: false };
@@ -63,14 +63,26 @@ function applyBeat(
   state: EngineState,
   beat: Beat,
   registry: Registry,
+  script: SceneScript,
   nextIndex: number,
 ): EngineState {
   const base = { ...state, beatIndex: nextIndex };
 
+  // Beats reference HANDLES (e.g. "harry_potter"); script.characters / script.backgrounds
+  // bind those handles to registry asset ids. Resolve through the script-level map first,
+  // then fall back to the asset registry for the actual file/portrait/displayName.
+  const characters = script.characters ?? {};
+  const backgrounds = script.backgrounds ?? {};
+
   switch (beat.op) {
     case 'scene': {
-      const bg = registry.backgrounds[beat.bg];
-      if (!bg) console.error(`[SceneEngine] Unknown background: ${beat.bg}`);
+      const bgRef = backgrounds[beat.bg];
+      if (!bgRef) {
+        console.error(`[SceneEngine] Unknown background handle: ${beat.bg}`);
+        return { ...base, bgSrc: '', bgTransition: beat.transition ?? 'cut', textBox: null };
+      }
+      const bg = registry.backgrounds[bgRef.backgroundId];
+      if (!bg) console.error(`[SceneEngine] Background asset not in registry: ${bgRef.backgroundId}`);
       return {
         ...base,
         bgSrc: bg?.file ?? '',
@@ -80,10 +92,12 @@ function applyBeat(
     }
 
     case 'enter': {
-      const char = registry.characters[beat.char];
-      if (!char) { console.error(`[SceneEngine] Unknown character: ${beat.char}`); return base; }
-      const portrait = char.portraits[beat.portrait];
-      if (!portrait) { console.error(`[SceneEngine] Unknown portrait: ${beat.char}/${beat.portrait}`); return base; }
+      const charRef = characters[beat.char];
+      if (!charRef) { console.error(`[SceneEngine] Unknown character handle: ${beat.char}`); return base; }
+      const cast = registry.characters[charRef.castId];
+      if (!cast) { console.error(`[SceneEngine] Cast asset not in registry: ${charRef.castId}`); return base; }
+      const portrait = cast.portraits[beat.portrait];
+      if (!portrait) { console.error(`[SceneEngine] Unknown portrait: ${charRef.castId}/${beat.portrait}`); return base; }
 
       let slot: Slot = beat.slot;
       if (slot === 'center') {
@@ -91,6 +105,7 @@ function applyBeat(
         else if (!base.slots.right) slot = 'right';
       }
 
+      // characterId stores the handle so exit/portrait beats can match by handle.
       return { ...base, slots: { ...base.slots, [slot]: { src: portrait.file, characterId: beat.char } } };
     }
 
@@ -103,8 +118,9 @@ function applyBeat(
     }
 
     case 'portrait': {
-      const char = registry.characters[beat.char];
-      const portrait = char?.portraits[beat.portrait];
+      const charRef = characters[beat.char];
+      const cast = charRef ? registry.characters[charRef.castId] : undefined;
+      const portrait = cast?.portraits[beat.portrait];
       if (!portrait) { console.error(`[SceneEngine] Unknown portrait: ${beat.char}/${beat.portrait}`); return base; }
       const slots = { ...base.slots } as Record<Slot, SlotData>;
       for (const key of Object.keys(slots) as Slot[]) {
@@ -117,9 +133,10 @@ function applyBeat(
 
     case 'say': {
       const isNarrator = !beat.speaker || beat.speaker === 'narrator';
+      // The textbox label is the prose displayName ("Harry Potter"), NOT the cast name ("Reza").
       const speakerName = isNarrator
         ? null
-        : (registry.characters[beat.speaker!]?.displayName ?? beat.speaker!);
+        : (characters[beat.speaker!]?.displayName ?? beat.speaker!);
       const delivery = beat.delivery ? registry.deliveries[beat.delivery] : null;
       const italic = isNarrator || (delivery?.textStyle?.italic ?? false);
       return {
@@ -194,11 +211,11 @@ export default function SceneEngine({
     const delay = nextBeat?.op === 'scene' ? sceneDelay(nextBeat.transition) : 0;
 
     const id = setTimeout(
-      () => dispatch({ type: 'AUTO_ADVANCE', beats, registry }),
+      () => dispatch({ type: 'AUTO_ADVANCE', beats, registry, script }),
       delay,
     );
     return () => clearTimeout(id);
-  }, [beatIndex, waitingForClick, done, beats, registry]);
+  }, [beatIndex, waitingForClick, done, beats, registry, script]);
 
   // Click / Space advances gated beats (skip-then-advance: first input reveals text, second advances)
   const handleInput = useCallback(() => {

@@ -66,6 +66,7 @@ export const generatePortraitVariantTool = createTool({
         displayName: input.characterId,
         portraits: {},
         defaultPortrait: `${input.characterId}_base`,
+        canonicalDescription: '',
       });
     }
 

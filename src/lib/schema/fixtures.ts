@@ -9,6 +9,7 @@ export const sampleRegistry: Registry = {
       id: 'arif',
       displayName: 'Arif',
       defaultPortrait: 'arif_base',
+      canonicalDescription: '',
       portraits: {
         arif_base:  { id: 'arif_base',  file: '/assets/cast/arif/arif_base.png',           tags: [], description: 'Arif, base portrait' },
         arif_tired: { id: 'arif_tired', file: '/assets/cast/arif/variants/arif_tired.png', tags: [], description: 'Arif, tired' },
@@ -20,6 +21,7 @@ export const sampleRegistry: Registry = {
       id: 'vivian',
       displayName: 'Vivian',
       defaultPortrait: 'vivian_base',
+      canonicalDescription: '',
       portraits: {
         vivian_base:      { id: 'vivian_base',      file: '/assets/cast/vivian/vivian_base.png',               tags: [], description: 'Vivian, base portrait' },
         vivian_concerned: { id: 'vivian_concerned', file: '/assets/cast/vivian/variants/vivian_concerned.png', tags: [], description: 'Vivian, concerned' },
@@ -42,6 +44,15 @@ export const sampleScript: SceneScript = {
     title: 'Late Night Café',
     estimatedDuration: 90,
     directorNotes: ['Demo scene — plays when no sessionStorage script is present.'],
+  },
+  // Story-level rosters: handles double as the asset ids in this fixture so the
+  // sample renders identically to the legacy shape.
+  characters: {
+    vivian: { displayName: 'Vivian', castId: 'vivian' },
+    arif: { displayName: 'Arif', castId: 'arif' },
+  },
+  backgrounds: {
+    bg_cafe: { displayName: 'Late Night Café', backgroundId: 'bg_cafe' },
   },
   beats: [
     // music and sfx are no-ops; background gracefully degrades (no bg in registry yet)

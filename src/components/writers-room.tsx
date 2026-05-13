@@ -120,19 +120,16 @@ export function WritersRoomInterface() {
 
   const handleResolve = (
     agent: WritersRoomAgent,
+    action: PendingAction,
     resolution: string,
     selectedId?: string,
   ) => {
     setModalAction(null);
-    resolveAction(agent, resolution, selectedId);
+    resolveAction(agent, action, resolution, selectedId);
   };
 
-  const canOpenPicker =
-    selectedAgent.pendingAction?.kind === "cast-selection" ||
-    selectedAgent.pendingAction?.kind === "background-selection";
-
   const hasOpenPendingAction = roomState.agents.some(
-    (a) => a.pendingAction?.resolutionStatus === "open",
+    (a) => a.pendingActionQueue.length > 0,
   );
 
   const canPlay =
@@ -184,14 +181,14 @@ export function WritersRoomInterface() {
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         onResolve={handleResolve}
-        onOpenPicker={canOpenPicker ? () => setModalAction(selectedAgent.pendingAction!) : undefined}
+        onOpenPicker={(action) => setModalAction(action)}
       />
 
       {modalAction && (
         <AssetPickerModal
           action={modalAction}
           onSelect={(resolution, selectedId) =>
-            handleResolve(selectedAgent, resolution, selectedId)
+            handleResolve(selectedAgent, modalAction, resolution, selectedId)
           }
           onClose={() => setModalAction(null)}
         />
@@ -527,7 +524,7 @@ function VariantGenerationPanel({
   onGenerate,
 }: {
   action: PendingAction;
-  onGenerate: (resolution: string) => void;
+  onGenerate: (action: PendingAction, resolution: string) => void;
 }) {
   const cast = action.castId;
 
@@ -554,7 +551,7 @@ function VariantGenerationPanel({
       <button
         type="button"
         onClick={() =>
-          onGenerate(`Generate variant: ${action.characterName} — ${action.requiredEmotion}`)
+          onGenerate(action, `Generate variant: ${action.characterName} — ${action.requiredEmotion}`)
         }
         className="pixel-btn w-full bg-[#1C3A2A] text-white focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-[#1C2840]"
       >
@@ -562,7 +559,7 @@ function VariantGenerationPanel({
       </button>
       <button
         type="button"
-        onClick={() => onGenerate("Skip variant")}
+        onClick={() => onGenerate(action, "Skip variant")}
         className="pixel-btn w-full bg-[#F8F4E0] text-[#1C2840] focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-[#1C2840]"
       >
         Skip for now
@@ -581,8 +578,8 @@ function InspectorDrawer({
   agent: WritersRoomAgent;
   open: boolean;
   onClose: () => void;
-  onResolve: (agent: WritersRoomAgent, resolution: string) => void;
-  onOpenPicker?: () => void;
+  onResolve: (agent: WritersRoomAgent, action: PendingAction, resolution: string) => void;
+  onOpenPicker: (action: PendingAction) => void;
 }) {
   return (
     <>
@@ -619,6 +616,75 @@ function InspectorDrawer({
   );
 }
 
+function PendingActionCard({
+  agent,
+  action,
+  onResolve,
+  onOpenPicker,
+}: {
+  agent: WritersRoomAgent;
+  action: PendingAction;
+  onResolve: (agent: WritersRoomAgent, action: PendingAction, resolution: string) => void;
+  onOpenPicker: (action: PendingAction) => void;
+}) {
+  const secondaryActionLabel = action.secondaryActionLabel;
+  const isPickerAction =
+    action.kind === "cast-selection" || action.kind === "background-selection";
+  const isVariantAction = action.kind === "variant-generation";
+
+  return (
+    <div className="border-2 border-[#1C2840] bg-[#F8F4E0] p-4 shadow-[2px_2px_0_#1C2840]">
+      <p className="font-heading text-[8px] uppercase tracking-wide text-[#1C2840]">
+        {action.title}
+      </p>
+      <p className="mt-2 text-[16px] leading-snug text-[#1C2840]">
+        {action.description}
+      </p>
+      {action.evidence && (
+        <div className="mt-3 border-2 border-[#1C2840] bg-[#F0EDD0] p-3 shadow-[inset_2px_2px_0_#1C2840]">
+          <p className="font-heading text-[6px] uppercase tracking-wide text-[#1C3A2A]">
+            ▸ Evidence
+          </p>
+          <p className="mt-1 text-[14px] leading-relaxed text-[#1C2840]">
+            {action.evidence}
+          </p>
+        </div>
+      )}
+      <div className="mt-3 flex flex-col gap-2">
+        {isVariantAction ? (
+          <VariantGenerationPanel
+            action={action}
+            onGenerate={(a, resolution) => onResolve(agent, a, resolution)}
+          />
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() =>
+                isPickerAction
+                  ? onOpenPicker(action)
+                  : onResolve(agent, action, action.primaryActionLabel)
+              }
+              className="pixel-btn w-full bg-[#1C3A2A] text-white focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-[#1C2840]"
+            >
+              {action.primaryActionLabel}
+            </button>
+            {secondaryActionLabel && (
+              <button
+                type="button"
+                onClick={() => onResolve(agent, action, secondaryActionLabel)}
+                className="pixel-btn w-full bg-[#F8F4E0] text-[#1C2840] focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-[#1C2840]"
+              >
+                {secondaryActionLabel}
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 const AgentInspector = memo(
   function AgentInspector({
     agent,
@@ -626,14 +692,11 @@ const AgentInspector = memo(
     onOpenPicker,
   }: {
     agent: WritersRoomAgent;
-    onResolve: (agent: WritersRoomAgent, resolution: string) => void;
-    onOpenPicker?: () => void;
+    onResolve: (agent: WritersRoomAgent, action: PendingAction, resolution: string) => void;
+    onOpenPicker: (action: PendingAction) => void;
   }) {
-    const action = agent.pendingAction;
-    const secondaryActionLabel = action?.secondaryActionLabel;
-    const isPickerAction =
-      action?.kind === "cast-selection" || action?.kind === "background-selection";
-    const isVariantAction = action?.kind === "variant-generation";
+    const queue = agent.pendingActionQueue;
+    const hasActions = queue.length > 0;
 
     const [logOpen, setLogOpen] = useState(false);
     const logScrollRef = useRef<HTMLDivElement>(null);
@@ -667,64 +730,22 @@ const AgentInspector = memo(
         </div>
 
         <p className="mt-5 text-[22px] leading-snug text-[#1C2840]">
-          {action ? action.description : agent.message}
+          {hasActions
+            ? `${queue.length} item(s) need your input.`
+            : agent.message}
         </p>
 
-        <div className="mt-5 border-2 border-[#1C2840] bg-[#F0EDD0] p-4 shadow-[inset_2px_2px_0_#1C2840]">
-          <p className="font-heading text-[7px] uppercase tracking-wide text-[#1C3A2A]">
-            ▸ Evidence
-          </p>
-          <p className="mt-2 text-[18px] leading-relaxed text-[#1C2840]">
-            {action?.evidence ?? agent.progressDetail ?? "No extra evidence."}
-          </p>
-        </div>
-
-        {action ? (
+        {hasActions ? (
           <div className="mt-5 flex flex-col gap-3">
-            {isVariantAction ? (
-              <VariantGenerationPanel
+            {queue.map((action) => (
+              <PendingActionCard
+                key={action.id}
+                agent={agent}
                 action={action}
-                onGenerate={(resolution) => onResolve(agent, resolution)}
+                onResolve={onResolve}
+                onOpenPicker={onOpenPicker}
               />
-            ) : isPickerAction ? (
-              <>
-                <button
-                  type="button"
-                  onClick={onOpenPicker}
-                  className="pixel-btn w-full bg-[#1C3A2A] text-white focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-[#1C2840]"
-                >
-                  {action.primaryActionLabel}
-                </button>
-                {secondaryActionLabel && (
-                  <button
-                    type="button"
-                    onClick={() => onResolve(agent, secondaryActionLabel)}
-                    className="pixel-btn w-full bg-[#F8F4E0] text-[#1C2840] focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-[#1C2840]"
-                  >
-                    {secondaryActionLabel}
-                  </button>
-                )}
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => onResolve(agent, action.primaryActionLabel)}
-                  className="pixel-btn w-full bg-[#1C3A2A] text-white focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-[#1C2840]"
-                >
-                  {action.primaryActionLabel}
-                </button>
-                {secondaryActionLabel && (
-                  <button
-                    type="button"
-                    onClick={() => onResolve(agent, secondaryActionLabel)}
-                    className="pixel-btn w-full bg-[#F8F4E0] text-[#1C2840] focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-[#1C2840]"
-                  >
-                    {secondaryActionLabel}
-                  </button>
-                )}
-              </>
-            )}
+            ))}
           </div>
         ) : agent.state === "generating" ? (
           <div className="mt-5 flex flex-col gap-3 border-2 border-[#C07010] bg-[#FFF8EC] p-4 shadow-[inset_2px_2px_0_#C07010]">
@@ -793,7 +814,7 @@ const AgentInspector = memo(
     prev.agent.state === next.agent.state &&
     prev.agent.logEntries.length === next.agent.logEntries.length &&
     prev.agent.logEntries === next.agent.logEntries &&
-    prev.agent.pendingAction === next.agent.pendingAction &&
+    prev.agent.pendingActionQueue === next.agent.pendingActionQueue &&
     prev.onResolve === next.onResolve &&
     prev.onOpenPicker === next.onOpenPicker,
 );

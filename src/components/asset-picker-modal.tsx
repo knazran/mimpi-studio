@@ -6,12 +6,18 @@ import { useEffect, useState } from "react";
 
 type PickerMode = "browse" | "generate";
 
-function CastCard({
-  cast,
+function AssetCard({
+  thumbnailUrl,
+  fallbackColor,
+  label,
+  subtitle,
   selected,
   onSelect,
 }: {
-  cast: MockCastAsset;
+  thumbnailUrl?: string;
+  fallbackColor: string;
+  label: string;
+  subtitle: string;
   selected: boolean;
   onSelect: () => void;
 }) {
@@ -26,55 +32,27 @@ function CastCard({
       }`}
     >
       <span
-        className="block h-20 w-full"
-        style={{ background: cast.accentColor }}
+        className="relative block h-36 w-full overflow-hidden"
+        style={{ background: fallbackColor }}
         aria-hidden="true"
-      />
-      <span className="flex flex-col gap-1 bg-[#EDE8C8] p-2">
-        <span className="font-heading text-[7px] text-[#1C2840]">
-          {selected && <span className="mr-1">▶</span>}
-          {cast.characterName}
-        </span>
-        <span className="font-sans text-[13px] leading-tight text-[#5A5040]">
-          {cast.variants.join(" · ")}
-        </span>
+      >
+        {thumbnailUrl && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={thumbnailUrl}
+            alt=""
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+        )}
+        {selected && (
+          <span className="absolute right-1.5 top-1.5 bg-[#F0C040] px-1 font-heading text-[6px] text-[#1C2840]">
+            ▶ SELECTED
+          </span>
+        )}
       </span>
-    </button>
-  );
-}
-
-function BackgroundCard({
-  bg,
-  selected,
-  onSelect,
-}: {
-  bg: MockBackgroundAsset;
-  selected: boolean;
-  onSelect: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onSelect}
-      className={`flex flex-col gap-0 border-2 text-left transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F0C040] ${
-        selected
-          ? "border-[#F0C040] shadow-[2px_2px_0_#1C2840]"
-          : "border-[#1C2840] hover:border-[#F0C040]"
-      }`}
-    >
-      <span
-        className="block h-20 w-full"
-        style={{ background: bg.color }}
-        aria-hidden="true"
-      />
-      <span className="flex flex-col gap-1 bg-[#EDE8C8] p-2">
-        <span className="font-heading text-[7px] text-[#1C2840]">
-          {selected && <span className="mr-1">▶</span>}
-          {bg.name}
-        </span>
-        <span className="font-sans text-[13px] leading-tight text-[#5A5040]">
-          {bg.tags.join(" · ")}
-        </span>
+      <span className="flex flex-col gap-0.5 bg-[#EDE8C8] p-2">
+        <span className="font-heading text-[7px] text-[#1C2840] leading-tight">{label}</span>
+        <span className="font-sans text-[11px] leading-tight text-[#5A5040] line-clamp-2">{subtitle}</span>
       </span>
     </button>
   );
@@ -91,9 +69,11 @@ export function AssetPickerModal({
 }) {
   const [mode, setMode] = useState<PickerMode>("browse");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [generateDescription, setGenerateDescription] = useState(
-    action.kind === "background-selection" ? action.backgroundDescription ?? "" : "",
-  );
+  const [generateDescription, setGenerateDescription] = useState(() => {
+    if (action.kind === "background-selection") return action.backgroundDescription ?? "";
+    if (action.kind === "cast-selection") return action.characterVisualDescription ?? "";
+    return "";
+  });
   const [loadingAssets, setLoadingAssets] = useState(true);
   const [browseCasts, setBrowseCasts] = useState<MockCastAsset[]>([]);
   const [browseBackgrounds, setBrowseBackgrounds] = useState<MockBackgroundAsset[]>([]);
@@ -111,6 +91,7 @@ export function AssetPickerModal({
               characterName: c.displayName,
               accentColor: "#6080B0",
               variants: Object.keys(c.portraits),
+              thumbnailUrl: c.defaultPortrait ? c.portraits[c.defaultPortrait]?.file : undefined,
             })),
           );
         })
@@ -125,6 +106,7 @@ export function AssetPickerModal({
               name: b.id.replace(/_/g, " "),
               color: "#50A080",
               tags: b.tags,
+              thumbnailUrl: b.file,
             })),
           );
         })
@@ -134,11 +116,7 @@ export function AssetPickerModal({
 
   const title = isCast
     ? `Cast Picker — ${action.characterName}`
-    : `BG Picker — ${action.locationName}${
-        typeof action.backgroundIndex === 'number' && typeof action.backgroundTotal === 'number'
-          ? ` (${action.backgroundIndex + 1}/${action.backgroundTotal})`
-          : ''
-      }`;
+    : `BG Picker — ${action.locationName}`;
 
   const handleSelect = () => {
     if (mode === "browse" && selectedId) {
@@ -165,7 +143,7 @@ export function AssetPickerModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="pixel-panel flex w-full max-w-[580px] flex-col overflow-hidden bg-[#F8F4E0]" style={{ maxHeight: "90vh" }}>
+      <div className="pixel-panel flex w-full max-w-[860px] flex-col overflow-hidden bg-[#F8F4E0]" style={{ maxHeight: "90vh" }}>
         {/* Header */}
         <div className="border-b-2 border-[#1C2840] px-5 py-4">
           <p className="font-heading text-[7px] uppercase tracking-[0.2em] text-[#1C3A2A]">
@@ -198,17 +176,20 @@ export function AssetPickerModal({
             loadingAssets ? (
               <p className="py-8 text-center font-body text-[16px] text-[#1C2840]/40">Loading…</p>
             ) : isCast ? (
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-4 gap-3">
                 {browseCasts.map((cast) => (
-                  <CastCard
+                  <AssetCard
                     key={cast.id}
-                    cast={cast}
+                    thumbnailUrl={cast.thumbnailUrl}
+                    fallbackColor={cast.accentColor}
+                    label={cast.characterName}
+                    subtitle={cast.variants.join(" · ")}
                     selected={selectedId === cast.id}
                     onSelect={() => setSelectedId(cast.id)}
                   />
                 ))}
                 {browseCasts.length === 0 && (
-                  <p className="col-span-3 py-8 text-center font-body text-[16px] text-[#1C2840]/40">
+                  <p className="col-span-4 py-8 text-center font-body text-[16px] text-[#1C2840]/40">
                     No cast in registry yet.
                   </p>
                 )}
@@ -216,9 +197,12 @@ export function AssetPickerModal({
             ) : (
               <div className="grid grid-cols-3 gap-3">
                 {browseBackgrounds.map((bg) => (
-                  <BackgroundCard
+                  <AssetCard
                     key={bg.id}
-                    bg={bg}
+                    thumbnailUrl={bg.thumbnailUrl}
+                    fallbackColor={bg.color}
+                    label={bg.name}
+                    subtitle={bg.tags.join(" · ")}
                     selected={selectedId === bg.id}
                     onSelect={() => setSelectedId(bg.id)}
                   />

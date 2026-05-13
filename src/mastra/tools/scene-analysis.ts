@@ -17,6 +17,14 @@ export const BackgroundSchema = z.object({
 
 export type Background = z.infer<typeof BackgroundSchema>;
 
+export const CharacterSchema = z.object({
+  name: z.string(),
+  visualDescription: z.string(),
+  canonicalDescription: z.string(),
+});
+
+export type Character = z.infer<typeof CharacterSchema>;
+
 export const extractSceneElementsTool = createTool({
   id: 'extract-scene-elements',
   description: 'Extracts a director-style production breakdown (cast, backgrounds, mood, summary) from prose.',
@@ -24,7 +32,7 @@ export const extractSceneElementsTool = createTool({
     prose: z.string(),
   }),
   outputSchema: z.object({
-    characters: z.array(z.string()),
+    characters: z.array(CharacterSchema),
     backgrounds: z.array(BackgroundSchema),
     mood: z.string(),
     summary: z.string(),
@@ -39,13 +47,20 @@ export const extractSceneElementsTool = createTool({
 
 Return a JSON object with:
 
-- characters: an array of cast-worthy character names. A character qualifies ONLY if BOTH are true:
+- characters: an ORDERED array of cast objects. A character qualifies for an entry ONLY if BOTH are true:
   1. They are referred to by a PROPER NAME in the prose (a real name the author has assigned them, not a descriptor). Anyone referred to only by a descriptive phrase — role, relation, appearance, position, number — does not qualify, regardless of how active, vocal, or emotionally significant they are in the scene.
   2. They are physically present and participating in the scene (not merely mentioned, remembered, named over a phone, named in a flashback, or named offscreen).
 
   Everything else is SET DRESSING, even if they speak, act, suffer, or shape the scene's emotion. Descriptive labels — whether singular ("the stranger", "her mother", "the shopkeeper") or grouped ("two guards", "the crowd", "the children") — never qualify on their own. Atmosphere created by unnamed people belongs in the background description or 'mood'.
 
   When in doubt, EXCLUDE. A wrongly-included background figure pollutes the cast registry with a portrait that will never be reused.
+
+  Each qualifying character has three fields:
+  - name: the proper name as written in the prose. Exact spelling, original case. Not a slug, not a description.
+  - visualDescription: 2-3 sentences a portrait artist could paint from. Cover physical features (apparent age range, build, hair color/style, eye color, skin tone, distinguishing marks) AND the wardrobe/accessories they are wearing in THIS scene (clothing, jewelry, held items). Concrete visual nouns only.
+  - canonicalDescription: the SAME physical features as above with the wardrobe and scene-specific accessories REMOVED. This is the character's timeless identity — what stays true across every scene. NEVER include clothing, jewelry, weapons, held items, or props.
+
+  Both descriptions FORBID: emotional state, action verbs, plot context, dialogue.
 
 - backgrounds: an ORDERED array of every distinct LOCATION the prose visits, in narrative order. Walk the prose linearly — every time the camera moves to a physically different place (e.g., rooftop → stairwell → corridor), emit a new entry. Do NOT split when the camera merely pans, racks focus, or shifts angle within the same location. If the same location is re-entered later (rooftop → stairwell → rooftop), emit it again — order matters.
 
@@ -93,10 +108,15 @@ Respond ONLY with valid JSON, no markdown, no explanation.`,
         })
       : [];
 
+    const characters: Character[] = Array.isArray(parsed.characters)
+      ? (parsed.characters as unknown[]).flatMap((entry) => {
+          const result = CharacterSchema.safeParse(entry);
+          return result.success ? [result.data] : [];
+        })
+      : [];
+
     return {
-      characters: Array.isArray(parsed.characters)
-        ? (parsed.characters as string[])
-        : [],
+      characters,
       backgrounds,
       mood: typeof parsed.mood === 'string' ? parsed.mood : '',
       summary: typeof parsed.summary === 'string' ? parsed.summary : '',

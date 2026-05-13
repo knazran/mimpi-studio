@@ -42,31 +42,59 @@ export async function validateSceneScript(sceneId: string): Promise<{
 
   const issues: string[] = [];
 
+  // Hard-cutover validation: SceneScript must carry the handle → asset maps.
+  // Beats reference handles, not asset ids; we resolve through these maps.
+  const sceneCharacters = (script.characters ?? {}) as Record<string, { displayName: string; castId: string } | undefined>;
+  const sceneBackgrounds = (script.backgrounds ?? {}) as Record<string, { displayName: string; backgroundId: string } | undefined>;
+  if (!script.characters || typeof script.characters !== 'object') {
+    issues.push('SceneScript missing top-level `characters` map');
+  }
+  if (!script.backgrounds || typeof script.backgrounds !== 'object') {
+    issues.push('SceneScript missing top-level `backgrounds` map');
+  }
+
   for (const beat of script.beats as Beat[]) {
     if ('bg' in beat) {
-      const bgId = beat.bg;
-      if (!registry.backgrounds[bgId]) {
-        issues.push(`Beat ${beat.id}: background '${bgId}' not found in registry`);
-      }
-    }
-    if ('char' in beat) {
-      const charId = beat.char;
-      if (!registry.characters[charId]) {
-        issues.push(`Beat ${beat.id}: character '${charId}' not found in registry`);
-      }
-    }
-    if ('portrait' in beat && 'char' in beat) {
-      const charId = (beat as { char: string }).char;
-      const portraitId = (beat as { portrait: string }).portrait;
-      const character = registry.characters[charId];
-      if (character && !character.portraits[portraitId]) {
+      const handle = beat.bg;
+      const bgRef = sceneBackgrounds[handle];
+      if (!bgRef) {
+        issues.push(`Beat ${beat.id}: background handle '${handle}' not declared in SceneScript.backgrounds`);
+      } else if (!registry.backgrounds[bgRef.backgroundId]) {
         issues.push(
-          `Beat ${beat.id}: portrait '${portraitId}' for character '${charId}' not found in registry`,
+          `Beat ${beat.id}: background asset '${bgRef.backgroundId}' (handle '${handle}') not found in registry`,
         );
       }
     }
-    if (beat.op === 'say' && beat.speaker !== null && !registry.characters[beat.speaker]) {
-      issues.push(`Beat ${beat.id}: speaker "${beat.speaker}" not found in registry`);
+    if ('char' in beat) {
+      const handle = beat.char;
+      const charRef = sceneCharacters[handle];
+      if (!charRef) {
+        issues.push(`Beat ${beat.id}: character handle '${handle}' not declared in SceneScript.characters`);
+      } else if (!registry.characters[charRef.castId]) {
+        issues.push(
+          `Beat ${beat.id}: cast asset '${charRef.castId}' (handle '${handle}') not found in registry`,
+        );
+      }
+    }
+    if ('portrait' in beat && 'char' in beat) {
+      const handle = (beat as { char: string }).char;
+      const portraitId = (beat as { portrait: string }).portrait;
+      const charRef = sceneCharacters[handle];
+      const cast = charRef ? registry.characters[charRef.castId] : undefined;
+      if (cast && !cast.portraits[portraitId]) {
+        issues.push(
+          `Beat ${beat.id}: portrait '${portraitId}' for cast '${charRef!.castId}' (handle '${handle}') not found in registry`,
+        );
+      }
+    }
+    if (beat.op === 'say' && beat.speaker !== null) {
+      const handle = beat.speaker;
+      const charRef = sceneCharacters[handle];
+      if (!charRef) {
+        issues.push(`Beat ${beat.id}: speaker handle "${handle}" not declared in SceneScript.characters`);
+      } else if (!registry.characters[charRef.castId]) {
+        issues.push(`Beat ${beat.id}: speaker cast '${charRef.castId}' (handle '${handle}') not found in registry`);
+      }
     }
   }
 

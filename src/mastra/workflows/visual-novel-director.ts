@@ -15,7 +15,11 @@ import { z } from 'zod';
 import fs from 'fs';
 import path from 'path';
 
-import { extractSceneElementsTool, BackgroundSchema } from '@/mastra/tools/scene-analysis';
+import {
+  extractSceneElementsTool,
+  BackgroundSchema,
+  CharacterSchema,
+} from '@/mastra/tools/scene-analysis';
 import { castingDirectorAgent } from '@/mastra/agents/casting-director';
 import { backgroundPhotographerAgent } from '@/mastra/agents/background-photographer';
 import { sceneWriterAgent } from '@/mastra/agents/scene-writer';
@@ -33,6 +37,8 @@ import {
   readSelections,
   appendCastSelection,
   appendBackgroundSelection,
+  setExpectedCasts,
+  setExpectedBackgrounds,
   type CastSelection,
 } from '@/lib/scene-selections';
 import type { SceneScript } from '@/lib/types/scene-script';
@@ -61,6 +67,23 @@ async function ensureScenesDir(): Promise<string> {
   const dir = path.join(process.cwd(), 'public', 'data', 'scenes');
   await fs.promises.mkdir(dir, { recursive: true });
   return dir;
+}
+
+// ---------------------------------------------------------------------------
+// Helper: slugify a prose name into a handle ("Harry Potter" -> "harry_potter").
+// Kept inline (rather than importing from resolution.ts) so the workflow doesn't
+// reach across the lib/resolution boundary.
+// ---------------------------------------------------------------------------
+function toHandle(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+}
+
+function titleCaseFromHandle(handle: string): string {
+  return handle
+    .split(/[_\s-]+/)
+    .filter(Boolean)
+    .map((w) => w[0].toUpperCase() + w.slice(1))
+    .join(' ');
 }
 
 // ---------------------------------------------------------------------------
@@ -94,7 +117,7 @@ const analyzeSceneStep = createStep({
   outputSchema: z.object({
     prose: z.string(),
     sceneId: z.string(),
-    characters: z.array(z.string()),
+    characters: z.array(CharacterSchema),
     backgrounds: z.array(BackgroundSchema),
     mood: z.string(),
     summary: z.string(),
@@ -120,6 +143,12 @@ const analyzeSceneStep = createStep({
       if (isValidationError(toolResult)) {
         throw new Error(`Scene analysis validation error: ${toolResult.message}`);
       }
+
+      // Persist the full expected gap-lists before parallel branches start.
+      // The resolve route reads these to decide whether all gaps for a step are filled.
+      setExpectedCasts(sceneId, toolResult.characters.map((c) => c.name));
+      setExpectedBackgrounds(sceneId, toolResult.backgrounds.map((b) => b.locationName));
+
       emitSceneEvent(sceneId, { type: 'characters_identified', agentId: 'director' });
       emitSceneEvent(sceneId, { type: 'parallel_agents_started' });
       return {
@@ -153,7 +182,7 @@ const analyzeSceneStep = createStep({
 const analyzePassthroughSchema = z.object({
   prose: z.string(),
   sceneId: z.string(),
-  characters: z.array(z.string()),
+  characters: z.array(CharacterSchema),
   backgrounds: z.array(BackgroundSchema),
   mood: z.string(),
   summary: z.string(),
@@ -164,6 +193,16 @@ const castSelectionSchema = z.object({
   castId: z.string(),
 });
 
+// ---------------------------------------------------------------------------
+// Step 2a — castingStep
+//
+// Pre-scans the full Character[] for registry gaps in one pass, emits all
+// `cast_missing` events upfront, and suspends ONCE with the entire missing list.
+// The resolve route persists each user resolution to the sidecar but only
+// triggers `run.resume()` when every gap is filled (gated resume — see
+// resumeWorkflowStep in src/lib/resolution.ts). On resume the step re-derives
+// from the sidecar and proceeds.
+// ---------------------------------------------------------------------------
 const castingStep = createStep({
   id: 'castingStep',
   inputSchema: analyzePassthroughSchema,
@@ -171,65 +210,70 @@ const castingStep = createStep({
     castingReport: z.string(),
     prose: z.string(),
     sceneId: z.string(),
-    characters: z.array(z.string()),
+    characters: z.array(CharacterSchema),
     backgrounds: z.array(BackgroundSchema),
     mood: z.string(),
     summary: z.string(),
     selectedCasts: z.array(castSelectionSchema),
   }),
-  suspendSchema: z.object({ missingCharacters: z.array(z.string()) }),
+  suspendSchema: z.object({ missingCharacters: z.array(CharacterSchema) }),
   resumeSchema: z.object({
     resolved: z.literal(true),
-    forcePass: z.boolean().optional(),
-    selectedCast: castSelectionSchema.optional(),
+    selectedCasts: z.array(castSelectionSchema).optional(),
   }),
   execute: async ({ inputData, suspend, resumeData }) => {
     const { sceneId, characters, prose, backgrounds, mood, summary } = inputData;
 
-    // On resume with a selection, ensure it's stamped to the sidecar.
-    // The resolve route already does this, but doing it again here keeps the
-    // workflow self-contained for any caller (e.g. direct Mastra resume).
-    if (resumeData?.selectedCast) {
-      appendCastSelection(sceneId, resumeData.selectedCast);
-    }
-
-    // Skip the name check when forcePass is set — the user explicitly picked an
-    // existing character, so we trust them and let the scene writer reconcile names.
-    if (!resumeData?.forcePass) {
-      const missing: string[] = [];
-      try {
-        for (const char of characters) {
-          if (!lookupCharacterByName(char)) missing.push(char);
-        }
-      } catch {
-        // Registry unavailable — treat as all missing to be safe
-      }
-
-      if (missing.length > 0) {
-        for (const char of missing) {
-          emitSceneEvent(sceneId, { type: 'cast_missing', agentId: 'casting', characterName: char });
-        }
-        return suspend({ missingCharacters: missing });
+    // On resume, ensure any selections passed in the resume payload are stamped.
+    // The resolve route already wrote them to the sidecar; this keeps the step
+    // self-contained for direct Mastra resume callers.
+    if (resumeData?.selectedCasts) {
+      for (const sel of resumeData.selectedCasts) {
+        appendCastSelection(sceneId, sel);
       }
     }
 
-    // For every prose character that resolves to a registry entry on its own
-    // (happy path or after a generation/selection round), record the mapping.
+    // For every prose character that resolves to a registry entry on its own,
+    // record the mapping. Happy path on first run; on resume this picks up any
+    // characters the user just generated (now in the registry).
     try {
-      for (const char of characters) {
-        const matched = lookupCharacterByName(char);
+      for (const c of characters) {
+        const matched = lookupCharacterByName(c.name);
         if (matched) {
-          appendCastSelection(sceneId, { proseName: char, castId: matched.id });
+          appendCastSelection(sceneId, { proseName: c.name, castId: matched.id });
         }
       }
     } catch {
-      // Registry unavailable — sidecar will be incomplete; scene-writer will still get whatever was persisted.
+      // Registry unavailable — sidecar may be incomplete; resolved-set check below
+      // will surface the gaps for the user.
+    }
+
+    // Sidecar is the source of truth for what's resolved. Both registry matches
+    // (stamped above) and user resolves (stamped by resolve route + resume payload)
+    // appear in selectedCasts, so we don't need a forcePass shortcut here — any
+    // prose name absent from selectedCasts is a real gap that must be filled
+    // before the step proceeds.
+    const resolvedNames = new Set(
+      readSelections(sceneId).selectedCasts.map((c) => c.proseName.toLowerCase()),
+    );
+
+    const missing = characters.filter((c) => !resolvedNames.has(c.name.toLowerCase()));
+    if (missing.length > 0) {
+      for (const c of missing) {
+        emitSceneEvent(sceneId, {
+          type: 'cast_missing',
+          agentId: 'casting',
+          characterName: c.name,
+          visualDescription: c.visualDescription,
+          canonicalDescription: c.canonicalDescription,
+        });
+      }
+      return suspend({ missingCharacters: missing });
     }
 
     const selectedCasts: CastSelection[] = readSelections(sceneId).selectedCasts;
     const passthrough = { prose, sceneId, characters, backgrounds, mood, summary, selectedCasts };
 
-    // All characters confirmed (or user force-passed after manual selection).
     if (resumeData?.resolved) {
       emitSceneEvent(sceneId, { type: 'casting_complete', agentId: 'casting' });
       return {
@@ -238,13 +282,14 @@ const castingStep = createStep({
       };
     }
 
-    // Happy path (first run, no missing) — run the casting agent for its report.
+    // Happy path (first run, no gaps) — run the casting agent for its narration report.
     const castingReport = await streamAgentWithLogging(
       castingDirectorAgent,
-      `Check the registry for these characters: ${characters.join(', ')}. Report which ones are missing.`,
+      `Check the registry for these characters: ${characters.map((c) => c.name).join(', ')}. Report which ones are missing.`,
       sceneId,
       'casting',
     );
+    emitSceneEvent(sceneId, { type: 'casting_complete', agentId: 'casting' });
     return { castingReport, ...passthrough };
   },
 });
@@ -252,15 +297,11 @@ const castingStep = createStep({
 // ---------------------------------------------------------------------------
 // Step 2b — backgroundStep
 //
-// Walks the ordered `backgrounds` array sequentially. For each entry, asks the
-// photographer agent to find a match in the registry; if the agent reports no
-// match the step suspends with full composition context so the UI can prompt
-// the user to pick or generate that specific background.
-//
-// On resume the loop re-derives its progress from the sidecar (which entries
-// already have a backgroundId), which lets `rerunSceneAndValidate` reconstruct
-// the workflow from scratch after a server restart without re-prompting for
-// already-resolved backgrounds.
+// Pre-scans every background in one pass, asking the photographer agent for
+// each. Anything the agent reports "no matching background" for AND that isn't
+// already in the sidecar becomes a gap. ALL gaps are emitted as
+// `background_missing` events upfront, then the step suspends ONCE with the
+// full missing array. The resolve route gates resume on "all gaps filled."
 // ---------------------------------------------------------------------------
 const backgroundStep = createStep({
   id: 'backgroundStep',
@@ -269,23 +310,23 @@ const backgroundStep = createStep({
     backgroundReport: z.string(),
   }),
   suspendSchema: z.object({
-    missingBackground: BackgroundSchema.extend({
-      index: z.number(),
-      total: z.number(),
-    }),
+    missingBackgrounds: z.array(BackgroundSchema),
   }),
   resumeSchema: z.object({
     resolved: z.literal(true),
-    selectedBackground: z
-      .object({ locationName: z.string(), backgroundId: z.string() })
+    selectedBackgroundIds: z
+      .array(z.object({ locationName: z.string(), backgroundId: z.string() }))
       .optional(),
   }),
   execute: async ({ inputData, suspend, resumeData }) => {
     const { sceneId, backgrounds, mood } = inputData;
 
-    // On resume with a selection, stamp the sidecar before re-deriving progress.
-    if (resumeData?.selectedBackground) {
-      appendBackgroundSelection(sceneId, resumeData.selectedBackground);
+    // On resume, stamp any selections carried in the resume payload (defensive —
+    // the resolve route already wrote them).
+    if (resumeData?.selectedBackgroundIds) {
+      for (const sel of resumeData.selectedBackgroundIds) {
+        appendBackgroundSelection(sceneId, sel);
+      }
     }
 
     if (backgrounds.length === 0) {
@@ -297,8 +338,11 @@ const backgroundStep = createStep({
       readSelections(sceneId).selectedBackgroundIds.map((b) => b.locationName.toLowerCase()),
     );
 
-    for (let i = 0; i < backgrounds.length; i++) {
-      const bg = backgrounds[i];
+    // Pre-scan: ask the photographer agent about every unresolved background and
+    // collect verdicts. Confirmed matches get stamped to the sidecar; misses go
+    // into the gap list.
+    const gaps: typeof backgrounds = [];
+    for (const bg of backgrounds) {
       if (resolvedNames.has(bg.locationName.toLowerCase())) continue;
 
       const agentReport = await streamAgentWithLogging(
@@ -312,27 +356,10 @@ const backgroundStep = createStep({
 
       const noMatch = /no matching background/i.test(agentReport);
       if (noMatch) {
-        emitSceneEvent(sceneId, {
-          type: 'background_missing',
-          agentId: 'bg-photo',
-          locationName: bg.locationName,
-          description: bg.description,
-          timeOfDay: bg.timeOfDay,
-          shotFraming: bg.shotFraming,
-          index: i,
-          total: backgrounds.length,
-        });
-        return suspend({
-          missingBackground: {
-            ...bg,
-            index: i,
-            total: backgrounds.length,
-          },
-        });
+        gaps.push(bg);
+        continue;
       }
 
-      // Agent says there's a match — record the concrete id so sceneWriterStep
-      // gets a real BackgroundId rather than only the natural-language report.
       try {
         const matched = lookupBackgroundByTags([bg.locationName, bg.timeOfDay, bg.shotFraming]);
         if (matched) {
@@ -341,10 +368,27 @@ const backgroundStep = createStep({
             backgroundId: matched.id,
           });
           resolvedNames.add(bg.locationName.toLowerCase());
+        } else {
+          // Agent claimed a match but our tag lookup didn't find one — treat as a gap.
+          gaps.push(bg);
         }
       } catch {
-        // Registry unavailable — sceneWriterStep guards against missing selections.
+        gaps.push(bg);
       }
+    }
+
+    if (gaps.length > 0) {
+      for (const bg of gaps) {
+        emitSceneEvent(sceneId, {
+          type: 'background_missing',
+          agentId: 'bg-photo',
+          locationName: bg.locationName,
+          description: bg.description,
+          timeOfDay: bg.timeOfDay,
+          shotFraming: bg.shotFraming,
+        });
+      }
+      return suspend({ missingBackgrounds: gaps });
     }
 
     emitSceneEvent(sceneId, { type: 'background_complete', agentId: 'bg-photo' });
@@ -364,7 +408,7 @@ const sceneWriterStep = createStep({
       castingReport: z.string(),
       prose: z.string(),
       sceneId: z.string(),
-      characters: z.array(z.string()),
+      characters: z.array(CharacterSchema),
       backgrounds: z.array(BackgroundSchema),
       mood: z.string(),
       summary: z.string(),
@@ -378,7 +422,7 @@ const sceneWriterStep = createStep({
     sceneWriterOutputPath: z.string(),
   }),
   execute: async ({ inputData }) => {
-    const { prose, sceneId, backgrounds, mood, selectedCasts } = inputData.castingStep;
+    const { prose, sceneId, characters, backgrounds, mood, selectedCasts } = inputData.castingStep;
     try {
       const registry = readRegistry();
       const { selectedBackgroundIds } = readSelections(sceneId);
@@ -388,25 +432,74 @@ const sceneWriterStep = createStep({
         castIds,
         backgroundIds,
       });
-      const mappingLines = selectedCasts
-        .map((c) => `  "${c.proseName}" -> ${c.castId}`)
-        .join('\n');
-      const backgroundMappingLines = selectedBackgroundIds
-        .map((b) => `  "${b.locationName}" -> ${b.backgroundId}`)
-        .join('\n');
-      const openingBackgroundId = selectedBackgroundIds[0]?.backgroundId ?? null;
+
+      // Build the scene-level handle maps the writer must emit verbatim. Beats
+      // reference these handles (e.g. char: "harry_potter"), and the renderer
+      // resolves the handle → displayName/castId pair to draw the right portrait
+      // under the prose name.
+      const charactersMap: Record<string, { displayName: string; castId: string; visualDescription: string }> = {};
+      for (const c of selectedCasts) {
+        const breakdown = characters.find((p) => p.name.toLowerCase() === c.proseName.toLowerCase());
+        const handle = toHandle(c.proseName);
+        charactersMap[handle] = {
+          displayName: c.proseName,
+          castId: c.castId,
+          visualDescription: breakdown?.visualDescription ?? '',
+        };
+      }
+      const backgroundsMap: Record<string, { displayName: string; backgroundId: string }> = {};
+      for (const b of selectedBackgroundIds) {
+        const handle = toHandle(b.locationName);
+        backgroundsMap[handle] = {
+          displayName: titleCaseFromHandle(b.locationName),
+          backgroundId: b.backgroundId,
+        };
+      }
+
+      const charactersBlock = Object.keys(charactersMap).length > 0
+        ? Object.entries(charactersMap)
+            .map(([h, v]) =>
+              `  ${h}: { displayName: "${v.displayName}", castId: "${v.castId}" } — ${v.visualDescription || '(no description)'}`,
+            )
+            .join('\n')
+        : '  (no characters)';
+
+      const backgroundsBlock = Object.keys(backgroundsMap).length > 0
+        ? Object.entries(backgroundsMap)
+            .map(([h, v]) => `  ${h}: { displayName: "${v.displayName}", backgroundId: "${v.backgroundId}" }`)
+            .join('\n')
+        : '  (no backgrounds resolved)';
+
+      const openingBackgroundHandle = selectedBackgroundIds[0]
+        ? toHandle(selectedBackgroundIds[0].locationName)
+        : null;
+
       const backgroundContextLines = backgrounds
         .map(
           (b, i) =>
-            `  ${i + 1}. "${b.locationName}" — ${b.timeOfDay}, ${b.shotFraming}. ${b.description}`,
+            `  ${i + 1}. handle="${toHandle(b.locationName)}" — ${b.timeOfDay}, ${b.shotFraming}. ${b.description}`,
         )
         .join('\n');
+
+      // For copy-paste convenience: tell the writer the EXACT JSON to put in the
+      // top-level `characters` and `backgrounds` fields of the SceneScript.
+      const charactersJson = JSON.stringify(
+        Object.fromEntries(
+          Object.entries(charactersMap).map(([h, v]) => [h, { displayName: v.displayName, castId: v.castId }]),
+        ),
+        null,
+        2,
+      );
+      const backgroundsJson = JSON.stringify(backgroundsMap, null, 2);
+
       const userMessage = [
-        `Scoped registry (only the assets selected for this scene):\n${JSON.stringify(scopedRegistry, null, 2)}`,
-        `Prose-name to cast-id mapping (use these ids verbatim when a beat references the prose name):\n${mappingLines || '  (no mappings)'}`,
-        `Background mapping (locationName -> backgroundId, in narrative order):\n${backgroundMappingLines || '  (no backgrounds resolved)'}`,
-        `Opening background (use this id in the first \`scene\` beat): ${openingBackgroundId ?? '(none — emit an unresolved background entry)'}`,
-        `Scene locations (in narrative order — emit a new \`scene\` beat when the prose transitions to a new location):\n${backgroundContextLines || '  (no backgrounds)'}`,
+        `Scoped registry (asset universe — only the cast and background assets selected for this scene):\n${JSON.stringify(scopedRegistry, null, 2)}`,
+        `Characters in this scene (handle -> { displayName, castId }; use the HANDLE as beat.char / beat.speaker — never the castId or the displayName). The visualDescription after the em-dash is the prose's portrait of that character and is for disambiguating prose references and grounding narration only:\n${charactersBlock}`,
+        `Backgrounds in this scene (handle -> { displayName, backgroundId }; use the HANDLE as beat.bg — never the backgroundId or the displayName):\n${backgroundsBlock}`,
+        `Opening background (use this HANDLE in the first \`scene\` beat): ${openingBackgroundHandle ?? '(none — emit an unresolved background entry)'}`,
+        `Scene locations in narrative order (emit a new \`scene\` beat when the prose transitions to a new location):\n${backgroundContextLines || '  (no backgrounds)'}`,
+        `Required SceneScript.characters field (copy verbatim):\n${charactersJson}`,
+        `Required SceneScript.backgrounds field (copy verbatim):\n${backgroundsJson}`,
         `Scene mood: "${mood}".`,
         `Prose:\n${prose}`,
       ].join('\n\n');

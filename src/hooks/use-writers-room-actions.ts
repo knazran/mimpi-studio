@@ -1,8 +1,8 @@
 "use client";
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import type { WritersRoomAgent, WritersRoomEvent } from '@/lib/writers-room';
+import type { PendingAction, WritersRoomAgent, WritersRoomEvent } from '@/lib/writers-room';
 import type { SceneScript } from '@/lib/types/scene-script';
 
 type ActionsParams = {
@@ -21,13 +21,14 @@ export function useWritersRoomActions({
   const [isRestarting, setIsRestarting] = useState(false);
   const router = useRouter();
 
+  // Resolves a SPECIFIC pending action — callers pass the action so multiple cards
+  // in the queue can be resolved independently (parallel-resolve UX).
   const resolveAction = (
     agent: WritersRoomAgent,
+    action: PendingAction,
     resolution: string,
     selectedId?: string,
   ) => {
-    const action = agent.pendingAction;
-    if (!action) return;
     if (inflightActions.current.has(action.id)) return;
     inflightActions.current.add(action.id);
 
@@ -53,12 +54,13 @@ export function useWritersRoomActions({
         castId,
         backgroundId,
         characterName: action.characterName,
+        characterVisualDescription: action.characterVisualDescription,
+        characterCanonicalDescription: action.characterCanonicalDescription,
         requiredEmotion: action.requiredEmotion,
         locationName: action.locationName,
         backgroundDescription: action.backgroundDescription,
         backgroundTimeOfDay: action.backgroundTimeOfDay,
         backgroundShotFraming: action.backgroundShotFraming,
-        backgroundIndex: action.backgroundIndex,
       }),
     }).catch((err) => console.error('resolve failed:', err));
   };

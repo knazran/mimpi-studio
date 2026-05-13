@@ -46,6 +46,9 @@ export const createCharacterTool = createTool({
       displayName: input.displayName,
       portraits: {},
       defaultPortrait: '',
+      // Canonical is stamped later by generate-base-portrait — that tool has the
+      // wardrobe-stripped prose breakdown the casting agent's call site doesn't.
+      canonicalDescription: '',
     };
     await upsertCharacter(character);
     return { character };

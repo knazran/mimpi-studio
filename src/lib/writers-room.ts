@@ -26,6 +26,7 @@ export type MockCastAsset = {
   characterName: string;
   accentColor: string;
   variants: string[];
+  thumbnailUrl?: string;
 };
 
 export type MockBackgroundAsset = {
@@ -33,6 +34,7 @@ export type MockBackgroundAsset = {
   name: string;
   color: string;
   tags: string[];
+  thumbnailUrl?: string;
 };
 
 export type PendingAction = {
@@ -47,13 +49,13 @@ export type PendingAction = {
   resolutionStatus: "open" | "resolved";
   kind?: "cast-selection" | "background-selection" | "variant-generation" | "simple";
   characterName?: string;
+  characterVisualDescription?: string;
+  characterCanonicalDescription?: string;
   availableCasts?: MockCastAsset[];
   locationName?: string;
   backgroundDescription?: string;
   backgroundTimeOfDay?: string;
   backgroundShotFraming?: string;
-  backgroundIndex?: number;
-  backgroundTotal?: number;
   availableBackgrounds?: MockBackgroundAsset[];
   requiredEmotion?: string;
   castId?: string;
@@ -109,7 +111,13 @@ export type WritersRoomEvent =
   | { type: "prose_received"; agentId: "director" }
   | { type: "characters_identified"; agentId: "director" }
   | { type: "parallel_agents_started" }
-  | { type: "cast_missing"; agentId: "casting"; characterName: string }
+  | {
+      type: "cast_missing";
+      agentId: "casting";
+      characterName: string;
+      visualDescription: string;
+      canonicalDescription: string;
+    }
   | {
       type: "background_missing";
       agentId: "bg-photo";
@@ -117,8 +125,6 @@ export type WritersRoomEvent =
       description: string;
       timeOfDay: string;
       shotFraming: string;
-      index: number;
-      total: number;
     }
   | {
       type: "variant_missing";
@@ -313,12 +319,6 @@ export function reduceWritersRoomEvents(
 
     if (event.type === "cast_missing") {
       const agent = agents.find((a) => a.id === "casting")!;
-      agent.state = "needs-attention";
-      agent.message = `No matching cast found for "${event.characterName}".`;
-      agent.attentionLevel = "high";
-      agent.progressDetail = "Cast missing";
-      agent.lastUpdated = ts;
-      agent.eventTrail.push(`Cast missing: ${event.characterName}`);
       const castAction: PendingAction = {
         id: `casting-cast-missing-${event.characterName}`,
         agentId: "casting",
@@ -327,53 +327,57 @@ export function reduceWritersRoomEvents(
         description: `No existing cast matches "${event.characterName}". Pick from the library or generate a new one.`,
         primaryActionLabel: "Open Cast Picker ▶",
         secondaryActionLabel: "Skip character",
-        evidence: `Character "${event.characterName}" was referenced in the prose but has no registry entry.`,
+        evidence: event.visualDescription || `Character "${event.characterName}" was referenced in the prose but has no registry entry.`,
         resolutionStatus: "open",
         kind: "cast-selection",
         characterName: event.characterName,
+        characterVisualDescription: event.visualDescription,
+        characterCanonicalDescription: event.canonicalDescription,
       };
-      if (!agent.pendingAction) {
-        agent.pendingAction = castAction;
-      } else {
+      // De-dupe: re-emitting the same cast_missing on resume shouldn't duplicate the card.
+      if (!agent.pendingActionQueue.some((a) => a.id === castAction.id)) {
         agent.pendingActionQueue.push(castAction);
       }
-      feed.push({ id: `cast-missing-${ts}`, agentId: "casting", roomId: "agent-studio", message: `Casting: No cast found for ${event.characterName} — input needed.`, timestamp: ts });
+      agent.pendingAction = agent.pendingActionQueue[0];
+      agent.state = "needs-attention";
+      agent.attentionLevel = "high";
+      agent.progressDetail = `Cast missing (${agent.pendingActionQueue.length})`;
+      agent.message = `${agent.pendingActionQueue.length} cast card(s) need attention.`;
+      agent.lastUpdated = ts;
+      agent.eventTrail.push(`Cast missing: ${event.characterName}`);
+      feed.push({ id: `cast-missing-${ts}-${event.characterName}`, agentId: "casting", roomId: "agent-studio", message: `Casting: No cast found for ${event.characterName} — input needed.`, timestamp: ts });
       return;
     }
 
     if (event.type === "background_missing") {
       const agent = agents.find((a) => a.id === "bg-photo")!;
-      const counter = `${event.index + 1}/${event.total}`;
-      agent.state = "needs-attention";
-      agent.message = `No background assigned for "${event.locationName}" (${counter}).`;
-      agent.attentionLevel = "high";
-      agent.progressDetail = "BG missing";
-      agent.lastUpdated = ts;
-      agent.eventTrail.push(`BG missing: ${event.locationName} (${counter})`);
       const bgAction: PendingAction = {
-        id: `bg-photo-bg-missing-${event.locationName}-${event.index}`,
+        id: `bg-photo-bg-missing-${event.locationName}`,
         agentId: "bg-photo",
         severity: "warning",
-        title: `Background ${counter} — ${event.locationName}`,
+        title: `Background — ${event.locationName}`,
         description: `No background is registered for "${event.locationName}" (${event.timeOfDay}, ${event.shotFraming}). Pick from the library or generate a new one.`,
         primaryActionLabel: "Open BG Picker ▶",
         secondaryActionLabel: "Use placeholder",
-        evidence: `${event.description}`,
+        evidence: event.description,
         resolutionStatus: "open",
         kind: "background-selection",
         locationName: event.locationName,
         backgroundDescription: event.description,
         backgroundTimeOfDay: event.timeOfDay,
         backgroundShotFraming: event.shotFraming,
-        backgroundIndex: event.index,
-        backgroundTotal: event.total,
       };
-      if (!agent.pendingAction) {
-        agent.pendingAction = bgAction;
-      } else {
+      if (!agent.pendingActionQueue.some((a) => a.id === bgAction.id)) {
         agent.pendingActionQueue.push(bgAction);
       }
-      feed.push({ id: `bg-missing-${ts}-${event.index}`, agentId: "bg-photo", roomId: "agent-studio", message: `BG Photographer: No background for ${event.locationName} (${counter}) — input needed.`, timestamp: ts });
+      agent.pendingAction = agent.pendingActionQueue[0];
+      agent.state = "needs-attention";
+      agent.attentionLevel = "high";
+      agent.progressDetail = `BG missing (${agent.pendingActionQueue.length})`;
+      agent.message = `${agent.pendingActionQueue.length} background card(s) need attention.`;
+      agent.lastUpdated = ts;
+      agent.eventTrail.push(`BG missing: ${event.locationName}`);
+      feed.push({ id: `bg-missing-${ts}-${event.locationName}`, agentId: "bg-photo", roomId: "agent-studio", message: `BG Photographer: No background for ${event.locationName} — input needed.`, timestamp: ts });
       return;
     }
 
@@ -467,6 +471,9 @@ export function reduceWritersRoomEvents(
       agent.progressDetail = "Cast locked in";
       agent.lastUpdated = ts;
       agent.eventTrail.push("Cast confirmed");
+      // Defensive: clear any stale cards left in the queue.
+      agent.pendingActionQueue = [];
+      agent.pendingAction = undefined;
       feed.push({ id: `casting-done-${ts}`, agentId: "casting", roomId: "agent-studio", message: "Casting Director: Cast confirmed.", timestamp: ts });
       return;
     }
@@ -479,6 +486,8 @@ export function reduceWritersRoomEvents(
       agent.progressDetail = "BG locked in";
       agent.lastUpdated = ts;
       agent.eventTrail.push("Background confirmed");
+      agent.pendingActionQueue = [];
+      agent.pendingAction = undefined;
       feed.push({ id: `bg-done-${ts}`, agentId: "bg-photo", roomId: "agent-studio", message: "BG Photographer: Background confirmed.", timestamp: ts });
       return;
     }
@@ -487,26 +496,38 @@ export function reduceWritersRoomEvents(
       const agent = agents.find((a) => a.id === event.agentId);
       if (!agent) return;
       const isGenerating = event.resolution.startsWith("Generate");
-      agent.state = isGenerating ? "generating" : "working";
-      agent.message = isGenerating
-        ? "Generating asset — this may take a minute."
-        : `Continuing after "${event.resolution}".`;
-      agent.attentionLevel = "none";
-      agent.lastUpdated = ts;
-      // Pop the next queued action, if any. If the queue is empty this sets undefined.
-      agent.pendingAction = agent.pendingActionQueue.shift();
-      if (agent.pendingAction) {
-        // There are still pending issues — keep needs-attention state
-        agent.state = "needs-attention";
-        agent.message = `Still needs attention: ${agent.pendingAction.title}`;
+
+      // Remove the resolved card from the queue. Out-of-order resolves are supported.
+      if (event.actionId) {
+        agent.pendingActionQueue = agent.pendingActionQueue.filter((a) => a.id !== event.actionId);
+      } else {
+        agent.pendingActionQueue.shift();
       }
-      agent.progressDetail = isGenerating ? "Generation in progress" : "Resuming workflow";
+      agent.pendingAction = agent.pendingActionQueue[0];
+
+      const hasMoreCards = agent.pendingActionQueue.length > 0;
+      if (hasMoreCards) {
+        // Other cards still need attention. Keep the agent in needs-attention so the
+        // remaining cards stay visually live in the panel.
+        agent.state = "needs-attention";
+        agent.message = `${agent.pendingActionQueue.length} card(s) still need attention.`;
+        agent.progressDetail = `${agent.pendingActionQueue.length} pending`;
+      } else {
+        agent.state = isGenerating ? "generating" : "working";
+        agent.message = isGenerating
+          ? "Generating asset — this may take a minute."
+          : `Continuing after "${event.resolution}".`;
+        agent.attentionLevel = "none";
+        agent.progressDetail = isGenerating ? "Generation in progress" : "Resuming workflow";
+      }
+
+      agent.lastUpdated = ts;
       agent.eventTrail.push(`Resolved: ${event.resolution}`);
       feed.push({
-        id: `resolved-${ts}`,
+        id: `resolved-${ts}-${event.actionId ?? "x"}`,
         agentId: agent.id,
         roomId: agent.roomId,
-        message: isGenerating ? `${agent.displayName}: generating asset.` : `${agent.displayName}: skipped — continuing.`,
+        message: isGenerating ? `${agent.displayName}: generating asset.` : `${agent.displayName}: ${event.resolution}.`,
         timestamp: ts,
       });
       return;

@@ -58,13 +58,15 @@ export async function POST(
     const handler = getHandler(ctx);
 
     // "Select existing" for a suspended cast/bg step: no agent needed, just resume.
-    // forcePass=true tells castingStep to skip the name check (user mapped the character manually).
+    // The user's selection (castId or backgroundId from body) is appended to the
+    // sidecar inside handler.resume; the gated resume only triggers run.resume()
+    // when every expected entry for this step is filled.
     const isSelectExisting =
       !isGenerate &&
       (body.kind === 'cast-selection' || body.kind === 'background-selection');
 
     if (isSelectExisting && sceneId && handler.resume) {
-      await handler.resume(ctx, /* forcePass */ body.kind === 'cast-selection');
+      await handler.resume(ctx);
       return NextResponse.json({ agentId, response: `Resolved: ${resolution}` });
     }
 

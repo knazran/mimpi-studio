@@ -66,6 +66,14 @@ export function readRegistry(): Registry {
     }
   }
 
+  // Backfill canonicalDescription for character entries written before that field
+  // existed in the schema. Without this, TS thinks the field is a string but the
+  // runtime value is undefined — every consumer would need its own defensive check.
+  const characters = data.characters as Record<string, Record<string, unknown>>;
+  for (const c of Object.values(characters)) {
+    if (typeof c.canonicalDescription !== 'string') c.canonicalDescription = '';
+  }
+
   return data as unknown as Registry;
 }
 
