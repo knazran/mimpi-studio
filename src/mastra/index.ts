@@ -10,6 +10,7 @@ import { castingDirectorAgent } from "./agents/casting-director";
 import { backgroundPhotographerAgent } from "./agents/background-photographer";
 import { sceneWriterAgent } from "./agents/scene-writer";
 import { actingDirectorAgent } from "./agents/acting-director";
+import { sceneAnalysisAgent } from "./agents/scene-analysis";
 import { visualNovelDirectorWorkflow } from "./workflows/visual-novel-director";
 import { ConsoleLogger, LogLevel } from "@mastra/core/logger";
 
@@ -21,6 +22,7 @@ export const mastra = new Mastra({
     backgroundPhotographerAgent,
     sceneWriterAgent,
     actingDirectorAgent,
+    sceneAnalysisAgent,
   },
   workflows: {
     visualNovelDirectorWorkflow,
